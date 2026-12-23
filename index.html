@@ -34,7 +34,7 @@
             <span class="dot"></span>
             <span id="taipeiClockText">台灣時間 --:--:--</span>
           </div>
-          <button type="button" class="status-pill conn-pill" id="connStatusBtn" title="點此設定 Google Apps Script 連線">
+          <button type="button" class="status-pill conn-pill" id="connStatusBtn" title="點擊重新連線並同步 Google Sheet 最新清單">
             <span id="connStatusText">連線檢查中...</span>
           </button>
           <button type="button" class="btn btn-amber" id="openExportModalBtn">
@@ -50,7 +50,6 @@
           <button type="button" class="nav-tab" data-tab="query">📊 多日期查詢與統計</button>
           <button type="button" class="nav-tab nav-tab-soon" data-tab="vehicle">🚗 車輛進出 <span class="soon-tag">預留</span></button>
           <button type="button" class="nav-tab nav-tab-soon" data-tab="tea">🍵 茶水點心 <span class="soon-tag">預留</span></button>
-          <button type="button" class="nav-tab" data-tab="settings">⚙️ 連線設定</button>
         </div>
       </nav>
     </header>
@@ -64,16 +63,7 @@
         </div>
         <div class="cloud-error-actions">
           <button type="button" class="btn btn-sm btn-retry" id="btnRetryCloud">🔄 重新嘗試連線</button>
-          <button type="button" class="btn-link" id="goSettingsFromError">檢查連線設定</button>
         </div>
-      </div>
-    </div>
-
-    <!-- 手動本機測試模式提醒條 -->
-    <div class="demo-ribbon hidden" id="demoRibbon">
-      <div class="container demo-ribbon-inner">
-        <span>🧪 目前已手動切換為 <strong>本機測試模式</strong>（內含 12/19 範例資料，資料不會寫入 Google Sheet）。</span>
-        <button type="button" class="btn-link" id="goSettingsFromRibbon">切回雲端連線 →</button>
       </div>
     </div>
 
@@ -504,57 +494,6 @@
           <h2>飲料與點心訂購模組（第三階段預留）</h2>
           <p>未來將在此整合各組茶水量（壺裝／瓶裝）、點心份數統計，以及一鍵匯出《飲料與點心訂購登記表.xlsx》。</p>
           <button type="button" class="btn btn-primary" data-jump-tab="report">返回用餐回報</button>
-        </div>
-      </section>
-
-      <!-- ==================== Tab 5: 連線設定 ==================== -->
-      <section class="tab-panel" id="tab-settings">
-        <div class="card">
-          <div class="card-header">
-            <h2>Google Sheets 雲端連線設定</h2>
-            <a class="btn btn-sm btn-outline" id="openSheetLink" target="_blank" rel="noopener noreferrer">
-              ↗ 開啟目標 Google Sheet
-            </a>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="inputGasUrl">Google Apps Script 網路應用程式網址（結尾為 /exec）</label>
-            <div class="settings-url-row">
-              <input
-                type="url"
-                id="inputGasUrl"
-                class="text-input"
-                placeholder="https://script.google.com/macros/s/xxxxx/exec"
-              />
-              <button type="button" class="btn btn-primary" id="btnSaveGasUrl">儲存並測試連線</button>
-            </div>
-            <div class="field-sub">留空即使用「本機測試模式」，填寫後系統將即時從您的 Google Sheet 讀取「清單」、「申請人清單」並寫入「用餐回報」。</div>
-          </div>
-
-          <div class="settings-actions">
-            <button type="button" class="btn btn-outline" id="btnRestoreDefaultGas">恢復系統預設 GAS 網址</button>
-            <button type="button" class="btn btn-outline" id="btnUseDemoMode">手動切換為本機測試模式</button>
-            <button type="button" class="btn btn-outline" id="btnResetDemoData">重置 12/19 示範資料</button>
-          </div>
-
-          <div class="diag-box hidden" id="diagBox"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h2>快速部署 Google Apps Script 步驟（僅需 2 分鐘）</h2>
-          </div>
-          <ol class="guide-steps">
-            <li>開啟目標 Google Sheet，點選上方選單 <strong>「擴充功能 → Apps Script」</strong>。</li>
-            <li>開啟本專案資料夾中的 <code>gas/Code.gs</code>，將全部程式碼複製貼入 Apps Script 編輯器並儲存。</li>
-            <li>點選右上角 <strong>「部署 → 新增部署作業」</strong>，類型選 <strong>「網路應用程式」</strong>：
-              <ul>
-                <li>執行身分：<strong>我</strong></li>
-                <li>誰可以存取：<strong>所有人</strong></li>
-              </ul>
-            </li>
-            <li>複製產出的 <code>/exec</code> 網址貼入上方欄位並按 <strong>「儲存並測試連線」</strong> 即完成！</li>
-          </ol>
         </div>
       </section>
     </main>

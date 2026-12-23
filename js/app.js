@@ -49,9 +49,6 @@
     cloudErrorBanner: $('cloudErrorBanner'),
     cloudErrorDetail: $('cloudErrorDetail'),
     btnRetryCloud: $('btnRetryCloud'),
-    goSettingsFromError: $('goSettingsFromError'),
-    demoRibbon: $('demoRibbon'),
-    goSettingsFromRibbon: $('goSettingsFromRibbon'),
     openExportModalBtn: $('openExportModalBtn'),
 
     stepIndicator1: $('stepIndicator1'),
@@ -141,14 +138,6 @@
     kpiTotalPeople: $('kpiTotalPeople'),
     queryResultCount: $('queryResultCount'),
     queryTableBody: $('queryTableBody'),
-
-    openSheetLink: $('openSheetLink'),
-    inputGasUrl: $('inputGasUrl'),
-    btnSaveGasUrl: $('btnSaveGasUrl'),
-    btnRestoreDefaultGas: $('btnRestoreDefaultGas'),
-    btnUseDemoMode: $('btnUseDemoMode'),
-    btnResetDemoData: $('btnResetDemoData'),
-    diagBox: $('diagBox'),
 
     exportModal: $('exportModal'),
     closeExportModalBtn: $('closeExportModalBtn'),
@@ -1191,34 +1180,26 @@
     }
   }
 
-  // ==================== 連線初始化與設定 ====================
+  // ==================== 連線初始化與重連刷新 ====================
   function updateConnectionBadges() {
     const conn = api.getConnectionState();
-    els.connStatusBtn.classList.remove('cloud', 'demo', 'fallback');
+    els.connStatusBtn.classList.remove('cloud', 'fallback');
 
     if (conn.mode === 'cloud') {
       els.connStatusBtn.classList.add('cloud');
-      els.connStatusText.textContent = '☁️ 已連線 Google Sheet';
+      els.connStatusText.textContent = '☁️ 已連線 Google Sheet ↻';
       els.cloudErrorBanner.classList.add('hidden');
-      els.demoRibbon.classList.add('hidden');
       els.btnDateDemo1219.classList.add('hidden');
-    } else if (conn.mode === 'fallback-local') {
+    } else {
       els.connStatusBtn.classList.add('fallback');
-      els.connStatusText.textContent = '⚠️ 連線異常（本機模式）';
+      els.connStatusText.textContent = '⚠️ 連線異常（本機模式）↻';
       els.cloudErrorDetail.textContent = `錯誤訊息：${conn.cloudError || '無法連線'}。目前系統已切換至本機模式，資料暫存於本機瀏覽器。`;
       els.cloudErrorBanner.classList.remove('hidden');
-      els.demoRibbon.classList.add('hidden');
-      els.btnDateDemo1219.classList.remove('hidden');
-    } else {
-      els.connStatusBtn.classList.add('demo');
-      els.connStatusText.textContent = '🧪 本機測試模式';
-      els.cloudErrorBanner.classList.add('hidden');
-      els.demoRibbon.classList.remove('hidden');
       els.btnDateDemo1219.classList.remove('hidden');
     }
   }
 
-  async function initDataFromSource(showDiagnostic = false) {
+  async function initDataFromSource() {
     setLoading(true, '正在連線 Google Sheet 並載入清單...');
     try {
       const data = await api.fetchInit();
@@ -1239,32 +1220,22 @@
 
       renderAllOptionGroups();
       handleApplicantChanged(els.inputApplicant.value, true);
-
-      if (data.fallbackFromCloud) {
-        if (showDiagnostic) {
-          els.diagBox.classList.remove('hidden');
-          els.diagBox.classList.add('err');
-          els.diagBox.innerHTML = `<strong>⚠️ 雲端連線異常，已自動切換至本機模式</strong><br/>原因：${escapeHtml(data.cloudError)}<br/>請確認 Apps Script 已部署為「網路應用程式」且誰可以存取為「所有人」。`;
-        }
-      } else if (showDiagnostic && data.sheetStatus) {
-        els.diagBox.classList.remove('hidden', 'err');
-        els.diagBox.innerHTML = `
-          <strong>✅ Google Sheet 連線成功！</strong><br/>
-          試算表名稱：${escapeHtml(data.sheetStatus.spreadsheetName)}<br/>
-          工作表狀態：清單（${data.sheetStatus.listsSheet ? '已讀取' : '使用預設'}）、申請人清單（${data.sheetStatus.applicantsSheet ? '已讀取' : '尚未建立'}）、用餐回報（${data.sheetStatus.reportsSheet ? '已就緒' : '首次儲存時自動建立'}）<br/>
-          伺服器台灣時間：${escapeHtml(data.server.serverTime)}
-        `;
-      }
     } catch (err) {
       updateConnectionBadges();
       showToast(`載入清單失敗：${err.message}`, 'error');
-      if (showDiagnostic) {
-        els.diagBox.classList.remove('hidden');
-        els.diagBox.classList.add('err');
-        els.diagBox.innerHTML = `<strong>❌ 連線失敗</strong><br/>${escapeHtml(err.message)}`;
-      }
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleReconnectAndRefresh() {
+    api.resetCloudFallback();
+    await initDataFromSource();
+    if (api.isCloudMode()) {
+      showToast('已重新連線並同步最新清單！', 'success');
+      if (els.inputApplicant.value && els.inputGroup.value && els.inputDate.value) {
+        await performLookup();
+      }
     }
   }
 
@@ -1277,16 +1248,8 @@
     document.querySelectorAll('[data-jump-tab]').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.jumpTab));
     });
-    els.connStatusBtn.addEventListener('click', () => switchTab('settings'));
-    els.goSettingsFromRibbon.addEventListener('click', () => switchTab('settings'));
-    els.goSettingsFromError.addEventListener('click', () => switchTab('settings'));
-    els.btnRetryCloud.addEventListener('click', async () => {
-      api.resetCloudFallback();
-      await initDataFromSource(false);
-      if (api.isCloudMode()) {
-        showToast('已重新連線至 Google Sheet！', 'success');
-      }
-    });
+    els.connStatusBtn.addEventListener('click', handleReconnectAndRefresh);
+    els.btnRetryCloud.addEventListener('click', handleReconnectAndRefresh);
 
     // 監聽執行中途發生雲端連線異常，立即顯示頂部警告並切換本機模式
     api.onCloudFallback((errMsg) => {
@@ -1428,54 +1391,16 @@
     els.exportDate.addEventListener('change', refreshExportPreview);
     els.exportMealType.addEventListener('change', refreshExportPreview);
     els.confirmExportExcelBtn.addEventListener('click', handleConfirmExportExcel);
-
-    // 連線設定
-    els.openSheetLink.href = cfg.SPREADSHEET_URL;
-    els.inputGasUrl.value = cfg.getGasUrl();
-
-    els.btnSaveGasUrl.addEventListener('click', async () => {
-      const url = els.inputGasUrl.value.trim();
-      if (url && !/^https:\/\/script\.google\.com\/macros\/s\//.test(url)) {
-        showToast('網址格式應為 https://script.google.com/macros/s/.../exec', 'warn');
-      }
-      cfg.setGasUrl(url);
-      api.resetCloudFallback();
-      await initDataFromSource(true);
-      if (url && api.isCloudMode()) showToast('已儲存並完成連線測試', 'success');
-    });
-
-    els.btnRestoreDefaultGas.addEventListener('click', async () => {
-      const defUrl = cfg.resetGasUrlToDefault();
-      els.inputGasUrl.value = defUrl;
-      api.resetCloudFallback();
-      await initDataFromSource(true);
-      if (api.isCloudMode()) showToast('已恢復系統預設 GAS 連線網址', 'success');
-    });
-
-    els.btnUseDemoMode.addEventListener('click', async () => {
-      cfg.setGasUrl('');
-      api.resetCloudFallback();
-      els.inputGasUrl.value = '';
-      els.diagBox.classList.add('hidden');
-      await initDataFromSource(false);
-      showToast('已手動切換為本機測試模式', 'info');
-    });
-
-    els.btnResetDemoData.addEventListener('click', () => {
-      api.resetDemoData();
-      showToast('已重置 12/19 範例示範資料', 'success');
-      runQuery();
-    });
   }
 
   async function bootstrap() {
     bindEvents();
 
-    // 初始化日期（填報頁預設為可編輯日期，查詢頁在測試模式預設 12/19 方便檢視）
+    // 初始化日期（填報頁預設為可編輯日期，查詢頁預設今日）
     els.inputDate.value = cfg.getDefaultEditableDashDate();
-    const defaultQueryDate = api.isCloudMode() ? cfg.getTaipeiNowParts().dateDash : '2026-12-19';
-    els.queryDateFrom.value = defaultQueryDate;
-    els.queryDateTo.value = defaultQueryDate;
+    const todayDash = cfg.getTaipeiNowParts().dateDash;
+    els.queryDateFrom.value = todayDash;
+    els.queryDateTo.value = todayDash;
 
     // 恢復上次選擇的申請人
     const lastApp = localStorage.getItem(cfg.STORAGE_KEYS.LAST_APPLICANT);
@@ -1486,7 +1411,7 @@
     applyDateLockState();
     updateNamePreviews();
 
-    await initDataFromSource(false);
+    await initDataFromSource();
     if (els.inputApplicant.value && els.inputGroup.value) {
       await performLookup();
     }
