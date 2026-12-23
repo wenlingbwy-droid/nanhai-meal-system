@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>南海寺・用餐回報及統計系統</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/parser.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/excel-export.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部品牌與狀態列 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">蓮</div>
+          <div class="brand-text">
+            <h1>南海寺・用餐回報及統計系統</h1>
+            <p>各組護淨每日填報・即時查詢・大寮配送明細匯出</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="status-pill clock-pill" id="taipeiClockPill" title="系統以台灣標準時間 (UTC+8) 計算 07:00 鎖定規則">
+            <span class="dot"></span>
+            <span id="taipeiClockText">台灣時間 --:--:--</span>
+          </div>
+          <button type="button" class="status-pill conn-pill" id="connStatusBtn" title="點此設定 Google Apps Script 連線">
+            <span id="connStatusText">連線檢查中...</span>
+          </button>
+          <button type="button" class="btn btn-amber" id="openExportModalBtn">
+            📥 匯出當日用餐 Excel
+          </button>
+        </div>
+      </div>
+
+      <!-- 主導覽分頁（預留後續車輛進出、茶水點心擴充） -->
+      <nav class="main-nav" aria-label="主要功能選單">
+        <div class="main-nav-inner">
+          <button type="button" class="nav-tab active" data-tab="report">📝 用餐回報</button>
+          <button type="button" class="nav-tab" data-tab="query">📊 多日期查詢與統計</button>
+          <button type="button" class="nav-tab nav-tab-soon" data-tab="vehicle">🚗 車輛進出 <span class="soon-tag">預留</span></button>
+          <button type="button" class="nav-tab nav-tab-soon" data-tab="tea">🍵 茶水點心 <span class="soon-tag">預留</span></button>
+          <button type="button" class="nav-tab" data-tab="settings">⚙️ 連線設定</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- 本機測試模式提醒條 -->
+    <div class="demo-ribbon hidden" id="demoRibbon">
+      <div class="container demo-ribbon-inner">
+        <span>🧪 目前為 <strong>本機測試模式</strong>（內含 12/19 範例資料，可立即測試填報與 Excel 匯出）。若要正式讀寫 Google Sheet，請先完成 Apps Script 連線。</span>
+        <button type="button" class="btn-link" id="goSettingsFromRibbon">前往連線設定 →</button>
+      </div>
+    </div>
+
+    <main class="container main-content">
+      <!-- ==================== Tab 1: 用餐回報 ==================== -->
+      <section class="tab-panel active" id="tab-report">
+        <!-- 兩步驟進度指示器 -->
+        <div class="stepper" aria-label="填報步驟">
+          <div class="step-item active" id="stepIndicator1">
+            <span class="step-num">1</span>
+            <span class="step-label">填寫回報與名單</span>
+          </div>
+          <div class="step-line"></div>
+          <div class="step-item" id="stepIndicator2">
+            <span class="step-num">2</span>
+            <span class="step-label">確認名單正確性並儲存</span>
+          </div>
+        </div>
+
+        <!-- 步驟一：表單填報 -->
+        <div id="reportStep1">
+          <!-- 區塊 1：申請人、組別、日期（自動查詢既有紀錄） -->
+          <div class="card">
+            <div class="card-header">
+              <h2>一、基本資料與既有紀錄查詢</h2>
+              <span class="card-hint">選妥「申請人、組別、日期」將自動檢查並帶入既有回報</span>
+            </div>
+
+            <div class="grid-3">
+              <!-- 申請人 (可搜尋下拉＋支援自由輸入) -->
+              <div class="field-group">
+                <label class="field-label required" for="inputApplicant">申請人（護淨）</label>
+                <div class="combobox" data-combo="applicant">
+                  <input
+                    type="text"
+                    id="inputApplicant"
+                    class="text-input combo-input"
+                    placeholder="選擇或直接輸入非清單人員"
+                    autocomplete="off"
+                  />
+                  <button type="button" class="combo-toggle" aria-label="展開申請人清單">▾</button>
+                  <div class="combo-dropdown hidden" id="dropdownApplicant"></div>
+                </div>
+                <div class="field-sub" id="applicantHint">資料來源：Google Sheet「清單」與「申請人清單」</div>
+              </div>
+
+              <!-- 組別 (依申請人連動下拉＋支援自由輸入) -->
+              <div class="field-group">
+                <label class="field-label required" for="inputGroup">組別 / 單位</label>
+                <div class="combobox" data-combo="group">
+                  <input
+                    type="text"
+                    id="inputGroup"
+                    class="text-input combo-input"
+                    placeholder="選擇負責組別或自行輸入單位"
+                    autocomplete="off"
+                  />
+                  <button type="button" class="combo-toggle" aria-label="展開組別清單">▾</button>
+                  <div class="combo-dropdown hidden" id="dropdownGroup"></div>
+                </div>
+                <div class="field-sub" id="groupHint">選擇申請人後將自動列出負責組別</div>
+              </div>
+
+              <!-- 日期 -->
+              <div class="field-group">
+                <label class="field-label required" for="inputDate">用餐日期</label>
+                <div class="date-input-wrap">
+                  <input type="date" id="inputDate" class="text-input" />
+                </div>
+                <div class="quick-date-row">
+                  <button type="button" class="chip-mini" id="btnDateToday">今天</button>
+                  <button type="button" class="chip-mini" id="btnDateTomorrow">明天</button>
+                  <button type="button" class="chip-mini hidden" id="btnDateDemo1219">12/19 範例</button>
+                  <span class="weekday-badge" id="selectedWeekday"></span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 當日 07:00 鎖定提示橫幅 -->
+            <div class="alert alert-locked hidden" id="lockBanner" role="alert">
+              <div class="alert-icon">🔒</div>
+              <div class="alert-body">
+                <strong>該日期已鎖定（僅供檢視）</strong>
+                <p id="lockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除，僅供檢視既有回報資料。</p>
+              </div>
+            </div>
+
+            <!-- 既有紀錄狀態與最後異動時間橫幅 -->
+            <div class="lookup-box hidden" id="lookupBox">
+              <div class="lookup-header">
+                <div class="lookup-title-row">
+                  <span class="lookup-badge" id="lookupStatusBadge">已載入既有紀錄</span>
+                  <span class="lookup-timestamp" id="lookupTimestampText">最後異動時間：--</span>
+                </div>
+                <div class="lookup-actions" id="lookupActions">
+                  <button type="button" class="btn btn-sm btn-outline" id="btnAddAnotherBatch">＋ 同日新增另一筆</button>
+                  <button type="button" class="btn btn-sm btn-danger-outline" id="btnDeleteCurrent">🗑️ 刪除此筆</button>
+                </div>
+              </div>
+              <div class="record-pills" id="existingRecordPills"></div>
+            </div>
+          </div>
+
+          <!-- 區塊 2：用餐姓名與不用餐姓名 (Textarea 智慧分割) -->
+          <div class="card" id="namesCard">
+            <div class="card-header">
+              <h2>二、人員名單（支援一次貼上多人）</h2>
+              <span class="card-hint">自動分割並僅保留中、英文字判斷人數，例如 <code>1.小明 2. 小福</code> 或 <code>小明；小福</code></span>
+            </div>
+
+            <div class="grid-2">
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="inputMealNames">用餐姓名</label>
+                  <span class="count-pill meal-pill" id="mealCountBadge">已辨識 0 人</span>
+                </div>
+                <textarea
+                  id="inputMealNames"
+                  class="textarea-input"
+                  rows="5"
+                  placeholder="可直接貼上 LINE 名單，例如：&#10;1.王小明 2.陳小福&#10;或 小明；小福、Amy"
+                ></textarea>
+                <div class="parsed-preview" id="mealParsedPreview"></div>
+              </div>
+
+              <div class="field-group">
+                <div class="label-row">
+                  <label class="field-label" for="inputNoMealNames">不用餐姓名</label>
+                  <span class="count-pill nomeal-pill" id="noMealCountBadge">已辨識 0 人</span>
+                </div>
+                <textarea
+                  id="inputNoMealNames"
+                  class="textarea-input"
+                  rows="5"
+                  placeholder="若有入寺但不用餐人員請貼於此處（選填）"
+                ></textarea>
+                <div class="parsed-preview" id="noMealParsedPreview"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 區塊 3：餐點、餐量、地點與特殊需求 -->
+          <div class="card" id="mealDetailsCard">
+            <div class="card-header">
+              <h2>三、身份、餐別與配送需求</h2>
+              <span class="card-hint">選項自動同步 Google Sheet「清單」工作表</span>
+            </div>
+
+            <div class="grid-2">
+              <!-- 身份 -->
+              <div class="field-group">
+                <label class="field-label" for="inputIdentity">身份</label>
+                <div class="combobox" data-combo="identity">
+                  <input
+                    type="text"
+                    id="inputIdentity"
+                    class="text-input combo-input"
+                    placeholder="選擇或自行輸入身份"
+                    autocomplete="off"
+                  />
+                  <button type="button" class="combo-toggle" aria-label="展開身份清單">▾</button>
+                  <div class="combo-dropdown hidden" id="dropdownIdentity"></div>
+                </div>
+              </div>
+
+              <!-- 餐別 (單選 button) -->
+              <div class="field-group">
+                <label class="field-label required">餐別（單選）</label>
+                <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
+              </div>
+            </div>
+
+            <!-- 餐量 (單選 button，對應 Excel 5種規格) -->
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label required">餐量規格（單選，對應配送表份量）</label>
+                <span class="field-sub-inline">本筆用餐人員共用此餐量；若同組有不同餐量可按上方「＋ 同日新增另一筆」</span>
+              </div>
+              <div class="btn-group" id="groupPortion" role="radiogroup" aria-label="餐量"></div>
+            </div>
+
+            <!-- 送餐地點 (單選 button) -->
+            <div class="field-group">
+              <label class="field-label required">送餐地點（單選）</label>
+              <div class="btn-group" id="groupLocation" role="radiogroup" aria-label="送餐地點"></div>
+            </div>
+
+            <!-- 用餐需求 (多選 button) -->
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label">用餐需求（可多選）</label>
+                <button type="button" class="btn-text-xs" id="btnClearNeeds">清除選擇</button>
+              </div>
+              <div class="btn-group" id="groupNeeds" role="group" aria-label="用餐需求"></div>
+            </div>
+
+            <!-- 飲料需求 (單選 button) -->
+            <div class="field-group">
+              <label class="field-label">飲料需求（單選）</label>
+              <div class="btn-group" id="groupDrink" role="radiogroup" aria-label="飲料需求"></div>
+            </div>
+
+            <div class="grid-2">
+              <!-- 餐具需求 -->
+              <div class="field-group">
+                <label class="field-label" for="inputUtensils">餐具需求</label>
+                <input
+                  type="text"
+                  id="inputUtensils"
+                  class="text-input"
+                  placeholder="例如：免洗筷×4、自備餐具、2果2份"
+                />
+                <div class="quick-chips" id="utensilQuickChips"></div>
+              </div>
+
+              <!-- 備註 -->
+              <div class="field-group">
+                <label class="field-label" for="inputNotes">備註（包裝與特殊需求）</label>
+                <input
+                  type="text"
+                  id="inputNotes"
+                  class="text-input"
+                  placeholder="例如：請放保麗龍保溫、外帶36人、10:50取餐、分開裝"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- 步驟一底部按鈕 -->
+          <div class="action-bar">
+            <button type="button" class="btn btn-outline" id="btnResetForm">清除重填</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnNextStep">
+              下一步：確認名單與回報內容 →
+            </button>
+          </div>
+        </div>
+
+        <!-- 步驟二：確認人員名單（可修改、新增、刪除）並儲存 -->
+        <div id="reportStep2" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2>確認人員名單正確性</h2>
+              <span class="card-hint">請核對以下拆解後的姓名，可直接修改、刪除、新增或移動名單</span>
+            </div>
+
+            <div class="alert alert-warn hidden" id="duplicateWarning">
+              <div class="alert-icon">⚠️</div>
+              <div class="alert-body">
+                <strong>偵測到重複姓名</strong>
+                <p id="duplicateWarningText"></p>
+              </div>
+            </div>
+
+            <div class="grid-2 confirm-lists-grid">
+              <!-- 用餐名單確認區 -->
+              <div class="confirm-box">
+                <div class="confirm-box-head meal-head">
+                  <h3>🍱 用餐名單</h3>
+                  <span class="count-pill meal-pill" id="confirmMealCount">0 人</span>
+                </div>
+                <div class="add-person-row">
+                  <input type="text" id="addMealPersonInput" class="text-input" placeholder="輸入姓名後按新增（可一次貼多位）" />
+                  <button type="button" class="btn btn-sm btn-primary" id="btnAddMealPerson">＋ 新增</button>
+                </div>
+                <div class="person-list" id="confirmMealList"></div>
+              </div>
+
+              <!-- 不用餐名單確認區 -->
+              <div class="confirm-box">
+                <div class="confirm-box-head nomeal-head">
+                  <h3>🙌 不用餐名單</h3>
+                  <span class="count-pill nomeal-pill" id="confirmNoMealCount">0 人</span>
+                </div>
+                <div class="add-person-row">
+                  <input type="text" id="addNoMealPersonInput" class="text-input" placeholder="輸入姓名後按新增（可一次貼多位）" />
+                  <button type="button" class="btn btn-sm btn-outline" id="btnAddNoMealPerson">＋ 新增</button>
+                </div>
+                <div class="person-list" id="confirmNoMealList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 回報摘要確認卡 -->
+          <div class="card">
+            <div class="card-header">
+              <h2>本次回報內容摘要</h2>
+              <span class="card-hint" id="confirmModeBadge">新增回報</span>
+            </div>
+            <div class="summary-grid" id="confirmSummaryGrid"></div>
+          </div>
+
+          <div class="action-bar">
+            <button type="button" class="btn btn-outline" id="btnBackStep1">← 返回修改表單</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnSaveReport">
+              ✅ 確認無誤，儲存至 Google Sheet
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== Tab 2: 多日期查詢與統計 ==================== -->
+      <section class="tab-panel" id="tab-query">
+        <div class="card">
+          <div class="card-header">
+            <h2>多日期查詢與日常管理統計</h2>
+            <span class="card-hint">可依日期區間、餐別、送餐地點與關鍵字篩選，並點選任一筆檢視或修改</span>
+          </div>
+
+          <div class="query-toolbar">
+            <div class="field-group">
+              <label class="field-label" for="queryDateFrom">起始日期</label>
+              <input type="date" id="queryDateFrom" class="text-input" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="queryDateTo">結束日期</label>
+              <input type="date" id="queryDateTo" class="text-input" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="queryMealType">餐別</label>
+              <select id="queryMealType" class="text-input">
+                <option value="全部">全部餐別</option>
+                <option value="早齋">早齋</option>
+                <option value="午齋" selected>午齋</option>
+                <option value="藥石">藥石</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="queryKeyword">關鍵字</label>
+              <input type="text" id="queryKeyword" class="text-input" placeholder="組別 / 申請人 / 姓名 / 地點" />
+            </div>
+            <div class="query-btn-col">
+              <button type="button" class="btn btn-primary" id="btnRunQuery">🔍 查詢</button>
+              <button type="button" class="btn btn-amber" id="btnQueryExportExcel">📥 匯出此日 Excel</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 統計數據卡 -->
+        <div class="kpi-grid" id="queryKpiGrid">
+          <div class="kpi-card">
+            <div class="kpi-label">總用餐份數</div>
+            <div class="kpi-value" id="kpiTotalMeals">0</div>
+            <div class="kpi-sub" id="kpiPortionBreakdown">尚無資料</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">回報組數 / 筆數</div>
+            <div class="kpi-value" id="kpiTotalGroups">0</div>
+            <div class="kpi-sub" id="kpiLocationBreakdown">--</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">不用餐人數</div>
+            <div class="kpi-value" id="kpiNoMealCount">0</div>
+            <div class="kpi-sub">入寺但不需備餐</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">入寺總人次</div>
+            <div class="kpi-value" id="kpiTotalPeople">0</div>
+            <div class="kpi-sub">用餐 ＋ 不用餐</div>
+          </div>
+        </div>
+
+        <!-- 查詢結果明細表 -->
+        <div class="card">
+          <div class="card-header">
+            <h2>回報明細清單</h2>
+            <span class="card-hint" id="queryResultCount">共 0 筆</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>餐別</th>
+                  <th>送餐地點</th>
+                  <th>組別</th>
+                  <th>申請人</th>
+                  <th>餐量×份數</th>
+                  <th>不用餐</th>
+                  <th>特殊餐 / 餐具 / 飲料</th>
+                  <th>備註</th>
+                  <th>最後異動時間</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="queryTableBody">
+                <tr>
+                  <td colspan="11" class="empty-cell">請點選「🔍 查詢」載入資料</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== Tab 3: 車輛進出（預留） ==================== -->
+      <section class="tab-panel" id="tab-vehicle">
+        <div class="card placeholder-card">
+          <div class="placeholder-icon">🚗</div>
+          <h2>人員車輛進出登記模組（第二階段預留）</h2>
+          <p>未來將在此整合每日入寺車輛車牌辨識登記、車主與乘員人數回報，以及一鍵匯出《人員車輛進出登記表.xlsx》。</p>
+          <button type="button" class="btn btn-primary" data-jump-tab="report">返回用餐回報</button>
+        </div>
+      </section>
+
+      <!-- ==================== Tab 4: 茶水點心（預留） ==================== -->
+      <section class="tab-panel" id="tab-tea">
+        <div class="card placeholder-card">
+          <div class="placeholder-icon">🍵</div>
+          <h2>飲料與點心訂購模組（第三階段預留）</h2>
+          <p>未來將在此整合各組茶水量（壺裝／瓶裝）、點心份數統計，以及一鍵匯出《飲料與點心訂購登記表.xlsx》。</p>
+          <button type="button" class="btn btn-primary" data-jump-tab="report">返回用餐回報</button>
+        </div>
+      </section>
+
+      <!-- ==================== Tab 5: 連線設定 ==================== -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card">
+          <div class="card-header">
+            <h2>Google Sheets 雲端連線設定</h2>
+            <a class="btn btn-sm btn-outline" id="openSheetLink" target="_blank" rel="noopener noreferrer">
+              ↗ 開啟目標 Google Sheet
+            </a>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="inputGasUrl">Google Apps Script 網路應用程式網址（結尾為 /exec）</label>
+            <div class="settings-url-row">
+              <input
+                type="url"
+                id="inputGasUrl"
+                class="text-input"
+                placeholder="https://script.google.com/macros/s/xxxxx/exec"
+              />
+              <button type="button" class="btn btn-primary" id="btnSaveGasUrl">儲存並測試連線</button>
+            </div>
+            <div class="field-sub">留空即使用「本機測試模式」，填寫後系統將即時從您的 Google Sheet 讀取「清單」、「申請人清單」並寫入「用餐回報」。</div>
+          </div>
+
+          <div class="settings-actions">
+            <button type="button" class="btn btn-outline" id="btnUseDemoMode">切換為本機測試模式</button>
+            <button type="button" class="btn btn-outline" id="btnResetDemoData">重置 12/19 示範資料</button>
+          </div>
+
+          <div class="diag-box hidden" id="diagBox"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>快速部署 Google Apps Script 步驟（僅需 2 分鐘）</h2>
+          </div>
+          <ol class="guide-steps">
+            <li>開啟目標 Google Sheet，點選上方選單 <strong>「擴充功能 → Apps Script」</strong>。</li>
+            <li>開啟本專案資料夾中的 <code>gas/Code.gs</code>，將全部程式碼複製貼入 Apps Script 編輯器並儲存。</li>
+            <li>點選右上角 <strong>「部署 → 新增部署作業」</strong>，類型選 <strong>「網路應用程式」</strong>：
+              <ul>
+                <li>執行身分：<strong>我</strong></li>
+                <li>誰可以存取：<strong>所有人</strong></li>
+              </ul>
+            </li>
+            <li>複製產出的 <code>/exec</code> 網址貼入上方欄位並按 <strong>「儲存並測試連線」</strong> 即完成！</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 匯出當日用餐 Excel 彈窗 -->
+  <div class="modal-backdrop hidden" id="exportModal" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="exportModalTitle">📥 匯出當日用餐配送明細表（Excel）</h3>
+        <button type="button" class="modal-close" id="closeExportModalBtn" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          完全比照《1219午齋登記及配送明細表_完整版_v15》產出雙工作表（<code>1_依送餐地點分類</code> 與 <code>2_依送餐地點分配明細</code>），包含自動彙整公式、列印範圍與色彩排版。
+        </p>
+
+        <div class="grid-2">
+          <div class="field-group">
+            <label class="field-label required" for="exportDate">選擇匯出日期</label>
+            <input type="date" id="exportDate" class="text-input" />
+          </div>
+          <div class="field-group">
+            <label class="field-label required" for="exportMealType">選擇餐別</label>
+            <select id="exportMealType" class="text-input">
+              <option value="午齋" selected>午齋</option>
+              <option value="早齋">早齋</option>
+              <option value="藥石">藥石</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="export-preview-box" id="exportPreviewBox">
+          選擇日期後將顯示該日回報摘要...
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="cancelExportModalBtn">取消</button>
+        <button type="button" class="btn btn-amber" id="confirmExportExcelBtn">📥 下載 Excel (.xlsx)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全域提示 Toast -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- 載入中遮罩 -->
+  <div class="loading-overlay hidden" id="loadingOverlay">
+    <div class="spinner-card">
+      <div class="spinner"></div>
+      <div id="loadingText">處理中...</div>
+    </div>
+  </div>
+</body>
+</html>

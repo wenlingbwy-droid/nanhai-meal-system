@@ -1,0 +1,410 @@
+/**
+ * Google Sheets API 串接層（支援 Google Apps Script 正式連線 ＋ 本機測試模式）
+ */
+window.MealAPI = (function () {
+  const { STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, getGasUrl } = window.AppConfig;
+
+  /**
+   * 建立本機展示範例資料（對應 1219午齋登記及配送明細表_完整版_v15，方便立即體驗與測試匯出）
+   */
+  function buildInitialDemoRecords() {
+    const demoDate = '2026/12/19';
+    const ts = '2026/12/18 16:30:00';
+    return [
+      {
+        id: 'DEMO_01',
+        applicant: '陳護淨',
+        group: '新馬義工',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '王明華、林秀芳、陳志強、黃美玲、張建國',
+        mealCount: 5,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '自取',
+        drink: '無',
+        utensils: '',
+        notes: '請放保麗龍保溫',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_02',
+        applicant: '陳護淨',
+        group: '法務義工',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '吳家豪、蔡淑芬、許文彬、鄭雅婷',
+        mealCount: 4,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '自取',
+        drink: '無',
+        utensils: '免洗筷×4',
+        notes: '',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_03',
+        applicant: '蔡綿花',
+        group: '223Tr.蔡綿花',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '蔡綿花、陳碧玉',
+        mealCount: 2,
+        identity: '貴賓',
+        mealType: '午齋',
+        portion: '0.7B',
+        needs: 'X水果',
+        location: '自取',
+        drink: '無',
+        utensils: '',
+        notes: '自備餐盒袋',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_04',
+        applicant: '林護淨',
+        group: '種義',
+        date: demoDate,
+        noMealNames: '周小安、葉明德',
+        noMealCount: 2,
+        mealNames: Array.from({ length: 39 }, (_, i) => `種義義工${i + 1}`).join('、'),
+        mealCount: 39,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '義工教室',
+        drink: '壺裝(手調)',
+        utensils: '',
+        notes: '外帶36人',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_05',
+        applicant: '張監修',
+        group: '監修',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '張監修、劉德華、謝文傑、洪嘉玲、徐志明',
+        mealCount: 5,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '義工教室',
+        drink: '無',
+        utensils: '',
+        notes: '',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_06',
+        applicant: '張監修',
+        group: '監修林宗賢',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '林宗賢',
+        mealCount: 1,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '包饅',
+        needs: '',
+        location: '義工教室',
+        drink: '無',
+        utensils: '2果2份',
+        notes: '',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_07',
+        applicant: '林護淨',
+        group: '藏主',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '藏主甲、藏主乙、藏主丙、藏主丁、藏主戊、藏主己、藏主庚、藏主辛',
+        mealCount: 8,
+        identity: '法師',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '義工教室',
+        drink: '熱飲',
+        utensils: '',
+        notes: '',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_08',
+        applicant: '李柏勳',
+        group: '李柏勳',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '李柏勳',
+        mealCount: 1,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '2B',
+        needs: '',
+        location: '巡查亭',
+        drink: '冷飲',
+        utensils: '',
+        notes: '10:50 取餐',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_09',
+        applicant: '王義工',
+        group: '守衛',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '王守衛',
+        mealCount: 1,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1.5B',
+        needs: '',
+        location: '守衛亭',
+        drink: '白開水',
+        utensils: '',
+        notes: '與李秀蘭分開裝',
+        updatedAt: ts
+      },
+      {
+        id: 'DEMO_10',
+        applicant: '王義工',
+        group: '李秀蘭',
+        date: demoDate,
+        noMealNames: '',
+        noMealCount: 0,
+        mealNames: '李秀蘭',
+        mealCount: 1,
+        identity: '義工',
+        mealType: '午齋',
+        portion: '1B',
+        needs: '',
+        location: '守衛亭',
+        drink: '白開水',
+        utensils: '',
+        notes: '與守衛分開裝',
+        updatedAt: ts
+      }
+    ];
+  }
+
+  function loadDemoRecords() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DEMO_RECORDS);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {
+      // ignore
+    }
+    const seed = buildInitialDemoRecords();
+    localStorage.setItem(STORAGE_KEYS.DEMO_RECORDS, JSON.stringify(seed));
+    return seed;
+  }
+
+  function saveDemoRecords(list) {
+    localStorage.setItem(STORAGE_KEYS.DEMO_RECORDS, JSON.stringify(list));
+  }
+
+  function isCloudMode() {
+    return Boolean(getGasUrl());
+  }
+
+  async function gasGet(params) {
+    const base = getGasUrl();
+    const qs = new URLSearchParams(params).toString();
+    const url = `${base}${base.includes('?') ? '&' : '?'}${qs}`;
+    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Google Sheets API 回傳錯誤');
+    return data;
+  }
+
+  async function gasPost(body) {
+    const base = getGasUrl();
+    // 使用 text/plain 避開 GAS CORS preflight 限制，Code.gs 仍可直接 JSON.parse
+    const res = await fetch(base, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || '寫入 Google Sheets 失敗');
+    return data;
+  }
+
+  /**
+   * 讀取初始化清單與申請人組別對應
+   */
+  async function fetchInit() {
+    if (isCloudMode()) {
+      return await gasGet({ action: 'init' });
+    }
+    const now = getTaipeiNowParts();
+    const allGroups = [];
+    Object.values(DEFAULT_APPLICANT_GROUPS).forEach((arr) => {
+      arr.forEach((g) => {
+        if (!allGroups.includes(g)) allGroups.push(g);
+      });
+    });
+    return {
+      ok: true,
+      mode: 'demo',
+      lists: JSON.parse(JSON.stringify(DEFAULT_LISTS)),
+      applicantGroups: JSON.parse(JSON.stringify(DEFAULT_APPLICANT_GROUPS)),
+      allGroups,
+      server: {
+        serverTime: now.dateTimeStr,
+        todayTaipei: now.dateSlash,
+        taipeiHour: now.hour,
+        isTodayLocked: now.hour >= window.AppConfig.LOCK_HOUR
+      }
+    };
+  }
+
+  /**
+   * 依「申請人 + 組別 + 日期」查詢既有紀錄
+   */
+  async function lookupRecords(applicant, group, dateStr) {
+    const slashDate = toSlashDate(dateStr);
+    if (isCloudMode()) {
+      return await gasGet({
+        action: 'lookup',
+        applicant: applicant.trim(),
+        group: group.trim(),
+        date: slashDate
+      });
+    }
+    const all = loadDemoRecords();
+    const records = all.filter(
+      (r) => r.applicant === applicant.trim() && r.group === group.trim() && toSlashDate(r.date) === slashDate
+    );
+    return {
+      ok: true,
+      records,
+      lockInfo: checkDateLocked(slashDate)
+    };
+  }
+
+  /**
+   * 多日期／單日查詢（供統計總覽與 Excel 匯出）
+   */
+  async function queryRecords(dateFrom, dateTo, mealType) {
+    const fromSlash = toSlashDate(dateFrom);
+    const toSlash = toSlashDate(dateTo || dateFrom);
+    if (isCloudMode()) {
+      return await gasGet({
+        action: 'query',
+        dateFrom: fromSlash,
+        dateTo: toSlash,
+        mealType: mealType || ''
+      });
+    }
+    const all = loadDemoRecords();
+    const records = all.filter((r) => {
+      const d = toSlashDate(r.date);
+      if (fromSlash && d < fromSlash) return false;
+      if (toSlash && d > toSlash) return false;
+      if (mealType && mealType !== '全部' && r.mealType !== mealType) return false;
+      return true;
+    });
+    return { ok: true, records };
+  }
+
+  /**
+   * 新增或更新用餐回報
+   */
+  async function saveRecord(record, forceNew) {
+    const lockInfo = checkDateLocked(record.date);
+    if (lockInfo.locked) {
+      throw new Error(lockInfo.reason);
+    }
+
+    const normalized = {
+      ...record,
+      date: toSlashDate(record.date)
+    };
+
+    if (isCloudMode()) {
+      return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew) });
+    }
+
+    const all = loadDemoRecords();
+    const nowStr = getTaipeiNowParts().dateTimeStr;
+    let idx = -1;
+    if (normalized.id) {
+      idx = all.findIndex((r) => r.id === normalized.id);
+    }
+    if (idx === -1 && !forceNew) {
+      idx = all.findIndex(
+        (r) =>
+          r.applicant === normalized.applicant &&
+          r.group === normalized.group &&
+          toSlashDate(r.date) === normalized.date &&
+          r.mealType === normalized.mealType
+      );
+    }
+
+    if (idx !== -1) {
+      const updated = { ...normalized, id: all[idx].id, updatedAt: nowStr };
+      all[idx] = updated;
+      saveDemoRecords(all);
+      return { ok: true, id: updated.id, updatedAt: nowStr };
+    }
+
+    const newId = `DEMO_${Date.now()}`;
+    const created = { ...normalized, id: newId, updatedAt: nowStr };
+    all.push(created);
+    saveDemoRecords(all);
+    return { ok: true, id: newId, updatedAt: nowStr };
+  }
+
+  /**
+   * 刪除用餐回報
+   */
+  async function deleteRecord(id, dateStr) {
+    const lockInfo = checkDateLocked(dateStr);
+    if (lockInfo.locked) {
+      throw new Error(lockInfo.reason);
+    }
+    if (isCloudMode()) {
+      return await gasPost({ action: 'delete', id });
+    }
+    const all = loadDemoRecords().filter((r) => r.id !== id);
+    saveDemoRecords(all);
+    return { ok: true, deletedId: id };
+  }
+
+  function resetDemoData() {
+    const seed = buildInitialDemoRecords();
+    saveDemoRecords(seed);
+    return seed;
+  }
+
+  return {
+    isCloudMode,
+    fetchInit,
+    lookupRecords,
+    queryRecords,
+    saveRecord,
+    deleteRecord,
+    resetDemoData
+  };
+})();
