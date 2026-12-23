@@ -503,19 +503,23 @@
   }
 
   // ==================== 申請人 -> 組別連動與既有紀錄查詢 ====================
-  function handleApplicantChanged(applicantName, isTyping) {
+  function handleApplicantChanged(applicantName, isTyping, clearGroup = false) {
     const clean = (applicantName || '').trim();
     const groups = state.applicantGroups[clean] || [];
+
+    if (clearGroup) {
+      els.inputGroup.value = '';
+      state.lookupMatches = [];
+      state.editingRecordId = '';
+      state.editingUpdatedAt = '';
+      state.forceNewBatch = false;
+      els.lookupBox.classList.add('hidden');
+    }
+
     if (groups.length > 0) {
-      els.groupHint.textContent = `此申請人負責 ${groups.length} 個組別：${groups.join('、')}（亦可自行輸入）`;
-      if (!isTyping) {
+      els.groupHint.textContent = `此申請人負責 ${groups.length} 個組別：${groups.join('、')}（請點選或自行輸入）`;
+      if (!isTyping && clean) {
         localStorage.setItem(cfg.STORAGE_KEYS.LAST_APPLICANT, clean);
-        // 若目前組別空白或不在該申請人負責組別內，且只有一組則自動帶入
-        if (groups.length === 1) {
-          els.inputGroup.value = groups[0];
-        } else if (!els.inputGroup.value.trim()) {
-          els.inputGroup.value = groups[0];
-        }
       }
     } else if (clean) {
       els.groupHint.textContent = '非「申請人清單」人員，請選擇或自行輸入組別名稱';
@@ -1262,7 +1266,7 @@
       inputEl: els.inputApplicant,
       dropdownEl: els.dropdownApplicant,
       getOptions: () => state.lists['申請人'] || [],
-      onSelect: (val, isTyping) => handleApplicantChanged(val, isTyping)
+      onSelect: (val, isTyping) => handleApplicantChanged(val, isTyping, true)
     });
 
     setupCombobox({

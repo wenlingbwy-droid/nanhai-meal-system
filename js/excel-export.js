@@ -60,7 +60,7 @@
   }
 
   function weekdayZh(y, m, d) {
-    const names = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    const names = ['日', '一', '二', '三', '四', '五', '六'];
     return names[new Date(y, m - 1, d).getDay()];
   }
 
@@ -245,7 +245,7 @@
     ws1.mergeCells('G1:L2');
 
     ws1.getCell('A1').value = {
-      formula: `TEXT(F1,"mm/dd")&" (週"&MID("日一二三四五六",WEEKDAY(F1,1),1)&") ${mealType}登記及配送明細表"`,
+      formula: `TEXT(F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY(F1,1),1)&") ${mealType}登記及配送明細表"`,
       result: `${mmdd} (${wk}) ${mealType}登記及配送明細表`
     };
     styleCell(ws1.getCell('A1'), {
@@ -557,7 +557,7 @@
     ws2.mergeCells('A3:I3');
 
     ws2.getCell('A1').value = {
-      formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" (週"&MID("日一二三四五六",WEEKDAY('1_依送餐地點分類'!F1,1),1)&") 大寮各送餐地點餐量分配與分裝明細表"`,
+      formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY('1_依送餐地點分類'!F1,1),1)&") 大寮各送餐地點餐量分配與分裝明細表"`,
       result: `${mmdd} (${wk}) 大寮各送餐地點餐量分配與分裝明細表`
     };
     styleCell(ws2.getCell('A1'), {
