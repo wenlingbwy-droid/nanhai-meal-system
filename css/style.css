@@ -166,6 +166,56 @@ code {
   color: var(--warn);
 }
 
+.conn-pill.fallback {
+  background: var(--danger-soft);
+  border-color: #efb8b2;
+  color: var(--danger);
+}
+
+.cloud-error-banner {
+  background: #fff1ef;
+  border-bottom: 2px solid #e7a49c;
+  color: #7d2018;
+  font-size: 13.5px;
+}
+
+.cloud-error-inner {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cloud-error-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cloud-error-msg strong {
+  font-size: 14px;
+}
+
+.cloud-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-retry {
+  background: #b9382c;
+  color: #fff;
+  border-color: #b9382c;
+}
+
+.btn-retry:hover {
+  background: #982b21;
+}
+
 .main-nav {
   border-top: 1px solid #f0ebe1;
   background: #fdfbf7;
@@ -588,6 +638,28 @@ code {
 .choice-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.other-input-wrap {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px dashed var(--amber);
+  background: #fffcf6;
+}
+
+.other-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--amber-hover);
+  margin-bottom: 6px;
+}
+
+.other-label.required::after {
+  content: ' *（必填）';
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .quick-chips {

@@ -11,6 +11,12 @@ window.AppConfig = (function () {
   const SPREADSHEET_URL =
     'https://docs.google.com/spreadsheets/d/1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig/edit?gid=1585224634#gid=1585224634';
 
+  // 固定內建之 Google Apps Script 連線網址（避免每次重新設定）
+  const DEFAULT_GAS_URL =
+    'https://script.google.com/macros/s/AKfycbz99jpCz-anV9sBynNuV5gsY1ITkQvgQ2mDpLtAGdODmqeLxXrOaIAC-SzlG5vOAJ1PzQ/exec';
+
+  const LOCAL_MODE_MARKER = '__LOCAL_MODE__';
+
   const LOCK_HOUR = 7; // 當日早上 07:00（台灣時間）鎖定異動
 
   // 五大餐量規格（對應 Excel 報表 G~K 欄）
@@ -144,7 +150,10 @@ window.AppConfig = (function () {
   }
 
   function getGasUrl() {
-    return (localStorage.getItem(STORAGE_KEYS.GAS_URL) || '').trim();
+    const saved = localStorage.getItem(STORAGE_KEYS.GAS_URL);
+    if (saved === LOCAL_MODE_MARKER) return '';
+    if (saved && saved.trim()) return saved.trim();
+    return DEFAULT_GAS_URL;
   }
 
   function setGasUrl(url) {
@@ -152,13 +161,19 @@ window.AppConfig = (function () {
     if (clean) {
       localStorage.setItem(STORAGE_KEYS.GAS_URL, clean);
     } else {
-      localStorage.removeItem(STORAGE_KEYS.GAS_URL);
+      localStorage.setItem(STORAGE_KEYS.GAS_URL, LOCAL_MODE_MARKER);
     }
+  }
+
+  function resetGasUrlToDefault() {
+    localStorage.removeItem(STORAGE_KEYS.GAS_URL);
+    return DEFAULT_GAS_URL;
   }
 
   return {
     STORAGE_KEYS,
     SPREADSHEET_URL,
+    DEFAULT_GAS_URL,
     LOCK_HOUR,
     PORTION_COLUMNS,
     DELIVERY_ROUTE_ORDER,
@@ -171,6 +186,7 @@ window.AppConfig = (function () {
     checkDateLocked,
     getChineseWeekday,
     getGasUrl,
-    setGasUrl
+    setGasUrl,
+    resetGasUrlToDefault
   };
 })();

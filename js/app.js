@@ -21,12 +21,12 @@
     editingUpdatedAt: '',
     forceNewBatch: false,
 
-    // 表單目前選取狀態
-    selectedMealType: '午齋',
+    // 表單目前選取狀態（餐別、飲料需求不預設；餐量預設 1B；送餐地點預設 義工教室）
+    selectedMealType: '',
     selectedPortion: '1B',
-    selectedLocation: '',
+    selectedLocation: '義工教室',
     selectedNeeds: new Set(),
-    selectedDrink: '無',
+    selectedDrink: '',
 
     // 步驟二確認中的名單
     confirmMealNames: [],
@@ -46,6 +46,10 @@
     taipeiClockText: $('taipeiClockText'),
     connStatusBtn: $('connStatusBtn'),
     connStatusText: $('connStatusText'),
+    cloudErrorBanner: $('cloudErrorBanner'),
+    cloudErrorDetail: $('cloudErrorDetail'),
+    btnRetryCloud: $('btnRetryCloud'),
+    goSettingsFromError: $('goSettingsFromError'),
     demoRibbon: $('demoRibbon'),
     goSettingsFromRibbon: $('goSettingsFromRibbon'),
     openExportModalBtn: $('openExportModalBtn'),
@@ -86,12 +90,21 @@
 
     inputIdentity: $('inputIdentity'),
     dropdownIdentity: $('dropdownIdentity'),
+    identityOtherWrap: $('identityOtherWrap'),
+    inputIdentityOther: $('inputIdentityOther'),
     groupMealType: $('groupMealType'),
     groupPortion: $('groupPortion'),
     groupLocation: $('groupLocation'),
+    locationOtherWrap: $('locationOtherWrap'),
+    inputLocationOther: $('inputLocationOther'),
     groupNeeds: $('groupNeeds'),
     btnClearNeeds: $('btnClearNeeds'),
+    needsOtherWrap: $('needsOtherWrap'),
+    inputNeedsOther: $('inputNeedsOther'),
     groupDrink: $('groupDrink'),
+    btnClearDrink: $('btnClearDrink'),
+    drinkOtherWrap: $('drinkOtherWrap'),
+    inputDrinkOther: $('inputDrinkOther'),
     inputUtensils: $('inputUtensils'),
     utensilQuickChips: $('utensilQuickChips'),
     inputNotes: $('inputNotes'),
@@ -132,6 +145,7 @@
     openSheetLink: $('openSheetLink'),
     inputGasUrl: $('inputGasUrl'),
     btnSaveGasUrl: $('btnSaveGasUrl'),
+    btnRestoreDefaultGas: $('btnRestoreDefaultGas'),
     btnUseDemoMode: $('btnUseDemoMode'),
     btnResetDemoData: $('btnResetDemoData'),
     diagBox: $('diagBox'),
@@ -208,10 +222,15 @@
       els.inputMealNames,
       els.inputNoMealNames,
       els.inputIdentity,
+      els.inputIdentityOther,
+      els.inputLocationOther,
+      els.inputNeedsOther,
+      els.inputDrinkOther,
       els.inputUtensils,
       els.inputNotes,
       els.btnNextStep,
       els.btnClearNeeds,
+      els.btnClearDrink,
       els.btnAddAnotherBatch,
       els.btnDeleteCurrent
     ];
@@ -340,16 +359,65 @@
     });
   }
 
+  function withOtherOption(arr) {
+    const base = (arr || []).filter((x) => x !== '其他');
+    return [...base, '其他'];
+  }
+
+  function syncOtherInputsVisibility() {
+    const showIdentityOther = els.inputIdentity.value.trim() === '其他';
+    els.identityOtherWrap.classList.toggle('hidden', !showIdentityOther);
+
+    const showLocationOther = state.selectedLocation === '其他';
+    els.locationOtherWrap.classList.toggle('hidden', !showLocationOther);
+
+    const showNeedsOther = state.selectedNeeds.has('其他');
+    els.needsOtherWrap.classList.toggle('hidden', !showNeedsOther);
+
+    const showDrinkOther = state.selectedDrink === '其他';
+    els.drinkOtherWrap.classList.toggle('hidden', !showDrinkOther);
+  }
+
+  function resolveIdentityValue() {
+    const raw = els.inputIdentity.value.trim();
+    if (raw === '其他') return els.inputIdentityOther.value.trim();
+    return raw;
+  }
+
+  function resolveLocationValue() {
+    if (state.selectedLocation === '其他') return els.inputLocationOther.value.trim();
+    return state.selectedLocation;
+  }
+
+  function resolveDrinkValue() {
+    if (state.selectedDrink === '其他') return els.inputDrinkOther.value.trim();
+    return state.selectedDrink;
+  }
+
+  function resolveNeedsValue() {
+    const list = [];
+    state.selectedNeeds.forEach((item) => {
+      if (item === '其他') {
+        const custom = els.inputNeedsOther.value.trim();
+        if (custom) list.push(custom);
+      } else {
+        list.push(item);
+      }
+    });
+    return list.join('、');
+  }
+
   function renderAllOptionGroups() {
     const lists = state.lists;
 
-    // 確保預設選取有效
-    if (!lists['餐別'].includes(state.selectedMealType) && lists['餐別'].length > 0) {
-      state.selectedMealType = lists['餐別'].includes('午齋') ? '午齋' : lists['餐別'][0];
+    // 餐量預設 1B（若清單無 1B 才退回第一項）；餐別與飲料需求維持不預設
+    if (!state.selectedPortion) {
+      state.selectedPortion = lists['餐量'].includes('1B') ? '1B' : (lists['餐量'][0] || '1B');
     }
-    if (!lists['餐量'].includes(state.selectedPortion) && lists['餐量'].length > 0) {
-      state.selectedPortion = lists['餐量'][0];
-    }
+
+    const locationOpts = withOtherOption(lists['送餐地點']);
+    const needsOpts = withOtherOption(lists['用餐需求']);
+    const drinkOpts = withOtherOption(lists['飲料需求']);
 
     renderSingleButtonGroup(els.groupMealType, lists['餐別'], state.selectedMealType, (val) => {
       state.selectedMealType = val;
@@ -359,7 +427,7 @@
         if (matched) {
           applyRecordToForm(matched);
         } else {
-          clearDetailFieldsOnly();
+          clearDetailFieldsOnly(true);
           state.editingRecordId = '';
           state.editingUpdatedAt = '';
           renderLookupBox();
@@ -371,15 +439,26 @@
       state.selectedPortion = val;
     });
 
-    renderSingleButtonGroup(els.groupLocation, lists['送餐地點'], state.selectedLocation, (val) => {
+    renderSingleButtonGroup(els.groupLocation, locationOpts, state.selectedLocation, (val) => {
       state.selectedLocation = val;
+      syncOtherInputsVisibility();
+      if (val === '其他') els.inputLocationOther.focus();
     });
 
-    renderMultiButtonGroup(els.groupNeeds, lists['用餐需求'], state.selectedNeeds, () => {});
+    renderMultiButtonGroup(els.groupNeeds, needsOpts, state.selectedNeeds, () => {
+      syncOtherInputsVisibility();
+      if (state.selectedNeeds.has('其他') && !els.inputNeedsOther.value.trim()) {
+        els.inputNeedsOther.focus();
+      }
+    });
 
-    renderSingleButtonGroup(els.groupDrink, lists['飲料需求'], state.selectedDrink, (val) => {
+    renderSingleButtonGroup(els.groupDrink, drinkOpts, state.selectedDrink, (val) => {
       state.selectedDrink = val;
+      syncOtherInputsVisibility();
+      if (val === '其他') els.inputDrinkOther.focus();
     });
+
+    syncOtherInputsVisibility();
 
     // 餐具快速點選標籤
     const utensilOpts = lists['餐具需求'] && lists['餐具需求'].length > 0
@@ -495,10 +574,11 @@
         if (preferredRecordId) {
           target = state.lookupMatches.find((r) => r.id === preferredRecordId);
         }
+        if (!target && state.selectedMealType) {
+          target = state.lookupMatches.find((r) => r.mealType === state.selectedMealType);
+        }
         if (!target) {
-          target =
-            state.lookupMatches.find((r) => r.mealType === state.selectedMealType) ||
-            state.lookupMatches[0];
+          target = state.lookupMatches[0];
         }
         applyRecordToForm(target);
       } else {
@@ -518,17 +598,65 @@
 
     els.inputMealNames.value = rec.mealNames || '';
     els.inputNoMealNames.value = rec.noMealNames || '';
-    els.inputIdentity.value = rec.identity || '';
-    state.selectedMealType = rec.mealType || '午齋';
+
+    // 身份：若不在標準清單中，保留原值或對應「其他」
+    const idStd = (state.lists['身份'] || []).filter((x) => x !== '其他');
+    const recId = String(rec.identity || '').trim();
+    if (recId && !idStd.includes(recId)) {
+      els.inputIdentity.value = '其他';
+      els.inputIdentityOther.value = recId.replace(/^其他[：:]\s*/, '');
+    } else {
+      els.inputIdentity.value = recId;
+      els.inputIdentityOther.value = '';
+    }
+
+    state.selectedMealType = rec.mealType || '';
     state.selectedPortion = rec.portion || '1B';
-    state.selectedLocation = rec.location || '';
-    state.selectedDrink = rec.drink || '無';
-    state.selectedNeeds = new Set(
-      String(rec.needs || '')
-        .split(/[、,，;；]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-    );
+
+    // 送餐地點：若不在標準清單中，自動勾選「其他」並帶入文字框
+    const locStd = (state.lists['送餐地點'] || []).filter((x) => x !== '其他');
+    const recLoc = String(rec.location || '').trim();
+    if (recLoc && !locStd.includes(recLoc)) {
+      state.selectedLocation = '其他';
+      els.inputLocationOther.value = recLoc.replace(/^其他[：:]\s*/, '');
+    } else {
+      state.selectedLocation = recLoc || '義工教室';
+      els.inputLocationOther.value = '';
+    }
+
+    // 飲料需求：若不在標準清單中，自動勾選「其他」並帶入文字框
+    const drinkStd = (state.lists['飲料需求'] || []).filter((x) => x !== '其他');
+    const recDrink = String(rec.drink || '').trim();
+    if (recDrink && !drinkStd.includes(recDrink)) {
+      state.selectedDrink = '其他';
+      els.inputDrinkOther.value = recDrink.replace(/^其他[：:]\s*/, '');
+    } else {
+      state.selectedDrink = recDrink;
+      els.inputDrinkOther.value = '';
+    }
+
+    // 用餐需求：非標準項目自動歸入「其他」文字框
+    const needsStd = (state.lists['用餐需求'] || []).filter((x) => x !== '其他');
+    const rawNeeds = String(rec.needs || '')
+      .split(/[、,，;；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    state.selectedNeeds = new Set();
+    const customNeeds = [];
+    rawNeeds.forEach((tok) => {
+      if (needsStd.includes(tok)) {
+        state.selectedNeeds.add(tok);
+      } else {
+        customNeeds.push(tok.replace(/^其他[：:]\s*/, ''));
+      }
+    });
+    if (customNeeds.length > 0) {
+      state.selectedNeeds.add('其他');
+      els.inputNeedsOther.value = customNeeds.join('、');
+    } else {
+      els.inputNeedsOther.value = '';
+    }
+
     els.inputUtensils.value = rec.utensils || '';
     els.inputNotes.value = rec.notes || '';
 
@@ -537,10 +665,19 @@
     renderLookupBox();
   }
 
-  function clearDetailFieldsOnly() {
+  function clearDetailFieldsOnly(keepMealType = false) {
     els.inputMealNames.value = '';
     els.inputNoMealNames.value = '';
+    els.inputIdentity.value = '';
+    els.inputIdentityOther.value = '';
+    if (!keepMealType) state.selectedMealType = '';
+    state.selectedPortion = '1B';
+    state.selectedLocation = '義工教室';
+    els.inputLocationOther.value = '';
     state.selectedNeeds.clear();
+    els.inputNeedsOther.value = '';
+    state.selectedDrink = '';
+    els.inputDrinkOther.value = '';
     els.inputUtensils.value = '';
     els.inputNotes.value = '';
     renderAllOptionGroups();
@@ -627,10 +764,36 @@
       return showToast('請至少填寫「用餐姓名」或「不用餐姓名」', 'warn');
     }
 
+    if (!state.selectedMealType) {
+      return showToast('請選擇「餐別」', 'warn');
+    }
+
+    // 檢查四個欄位的「其他」必填文字方塊
+    if (els.inputIdentity.value.trim() === '其他' && !els.inputIdentityOther.value.trim()) {
+      els.inputIdentityOther.focus();
+      return showToast('選擇「身份：其他」時，請填寫其他身份內容（必填）', 'warn');
+    }
+
     if (mealNames.length > 0) {
-      if (!state.selectedMealType) return showToast('請選擇「餐別」', 'warn');
       if (!state.selectedPortion) return showToast('請選擇「餐量規格」', 'warn');
       if (!state.selectedLocation) return showToast('請選擇「送餐地點」', 'warn');
+      if (state.selectedLocation === '其他' && !els.inputLocationOther.value.trim()) {
+        els.inputLocationOther.focus();
+        return showToast('選擇「送餐地點：其他」時，請填寫送餐地點（必填）', 'warn');
+      }
+    } else if (state.selectedLocation === '其他' && !els.inputLocationOther.value.trim()) {
+      els.inputLocationOther.focus();
+      return showToast('選擇「送餐地點：其他」時，請填寫送餐地點（必填）', 'warn');
+    }
+
+    if (state.selectedNeeds.has('其他') && !els.inputNeedsOther.value.trim()) {
+      els.inputNeedsOther.focus();
+      return showToast('選擇「用餐需求：其他」時，請填寫其他用餐需求（必填）', 'warn');
+    }
+
+    if (state.selectedDrink === '其他' && !els.inputDrinkOther.value.trim()) {
+      els.inputDrinkOther.focus();
+      return showToast('選擇「飲料需求：其他」時，請填寫其他飲料需求（必填）', 'warn');
     }
 
     state.confirmMealNames = mealNames.slice();
@@ -738,13 +901,13 @@
       ['用餐日期', `${slashDate} (${wk})`],
       ['申請人', els.inputApplicant.value.trim()],
       ['組別', els.inputGroup.value.trim()],
-      ['身份', els.inputIdentity.value.trim() || '（未填）'],
-      ['餐別', state.selectedMealType],
+      ['身份', resolveIdentityValue() || '（未填）'],
+      ['餐別', state.selectedMealType || '（未選）'],
       ['餐量 × 用餐人數', `${state.selectedPortion} × ${state.confirmMealNames.length} 人`],
       ['不用餐人數', `${state.confirmNoMealNames.length} 人`],
-      ['送餐地點', state.selectedLocation || '（未選）'],
-      ['用餐需求', Array.from(state.selectedNeeds).join('、') || '無'],
-      ['飲料需求', state.selectedDrink || '無'],
+      ['送餐地點', resolveLocationValue() || '（未選）'],
+      ['用餐需求', resolveNeedsValue() || '無'],
+      ['飲料需求', resolveDrinkValue() || '未選'],
       ['餐具需求', els.inputUtensils.value.trim() || '無'],
       ['備註(包裝與特殊需求)', els.inputNotes.value.trim() || '無']
     ];
@@ -773,8 +936,9 @@
     if (cleanMeal.length === 0 && cleanNoMeal.length === 0) {
       return showToast('用餐與不用餐名單皆為空，無法儲存', 'warn');
     }
-    if (cleanMeal.length > 0 && !state.selectedLocation) {
-      return showToast('有用餐人員時請返回選擇「送餐地點」', 'warn');
+    const resolvedLocation = resolveLocationValue();
+    if (cleanMeal.length > 0 && !resolvedLocation) {
+      return showToast('有用餐人員時請返回選擇或填寫「送餐地點」', 'warn');
     }
 
     const record = {
@@ -786,17 +950,17 @@
       noMealCount: cleanNoMeal.length,
       mealNames: parser.joinNames(cleanMeal),
       mealCount: cleanMeal.length,
-      identity: els.inputIdentity.value.trim(),
+      identity: resolveIdentityValue(),
       mealType: state.selectedMealType,
       portion: state.selectedPortion,
-      needs: Array.from(state.selectedNeeds).join('、'),
-      location: state.selectedLocation,
-      drink: state.selectedDrink,
+      needs: resolveNeedsValue(),
+      location: resolvedLocation,
+      drink: resolveDrinkValue(),
       utensils: els.inputUtensils.value.trim(),
       notes: els.inputNotes.value.trim()
     };
 
-    setLoading(true, '正在儲存至 Google Sheet...');
+    setLoading(true, api.isCloudMode() ? '正在儲存至 Google Sheet...' : '正在儲存至本機暫存...');
     try {
       const res = await api.saveRecord(record, state.forceNewBatch);
       localStorage.setItem(cfg.STORAGE_KEYS.LAST_APPLICANT, record.applicant);
@@ -807,7 +971,11 @@
       updateNamePreviews();
       goToStep(1);
       await performLookup(res.id);
-      showToast(`儲存成功！最後異動時間：${res.updatedAt}`, 'success');
+      if (res.savedLocally) {
+        showToast(`已暫存於本機模式！最後異動時間：${res.updatedAt}`, 'warn');
+      } else {
+        showToast(`儲存成功！最後異動時間：${res.updatedAt}`, 'success');
+      }
     } catch (err) {
       showToast(`儲存失敗：${err.message}`, 'error');
     } finally {
@@ -1025,19 +1193,37 @@
 
   // ==================== 連線初始化與設定 ====================
   function updateConnectionBadges() {
-    const cloud = api.isCloudMode();
-    els.connStatusBtn.classList.toggle('cloud', cloud);
-    els.connStatusBtn.classList.toggle('demo', !cloud);
-    els.connStatusText.textContent = cloud ? '☁️ 已連線 Google Sheet' : '🧪 本機測試模式';
-    els.demoRibbon.classList.toggle('hidden', cloud);
-    els.btnDateDemo1219.classList.toggle('hidden', cloud);
+    const conn = api.getConnectionState();
+    els.connStatusBtn.classList.remove('cloud', 'demo', 'fallback');
+
+    if (conn.mode === 'cloud') {
+      els.connStatusBtn.classList.add('cloud');
+      els.connStatusText.textContent = '☁️ 已連線 Google Sheet';
+      els.cloudErrorBanner.classList.add('hidden');
+      els.demoRibbon.classList.add('hidden');
+      els.btnDateDemo1219.classList.add('hidden');
+    } else if (conn.mode === 'fallback-local') {
+      els.connStatusBtn.classList.add('fallback');
+      els.connStatusText.textContent = '⚠️ 連線異常（本機模式）';
+      els.cloudErrorDetail.textContent = `錯誤訊息：${conn.cloudError || '無法連線'}。目前系統已切換至本機模式，資料暫存於本機瀏覽器。`;
+      els.cloudErrorBanner.classList.remove('hidden');
+      els.demoRibbon.classList.add('hidden');
+      els.btnDateDemo1219.classList.remove('hidden');
+    } else {
+      els.connStatusBtn.classList.add('demo');
+      els.connStatusText.textContent = '🧪 本機測試模式';
+      els.cloudErrorBanner.classList.add('hidden');
+      els.demoRibbon.classList.remove('hidden');
+      els.btnDateDemo1219.classList.remove('hidden');
+    }
   }
 
   async function initDataFromSource(showDiagnostic = false) {
-    updateConnectionBadges();
-    setLoading(true, '正在載入清單與設定...');
+    setLoading(true, '正在連線 Google Sheet 並載入清單...');
     try {
       const data = await api.fetchInit();
+      updateConnectionBadges();
+
       state.lists = { ...cfg.DEFAULT_LISTS, ...(data.lists || {}) };
       state.applicantGroups = data.applicantGroups || {};
       state.allGroups = data.allGroups || [];
@@ -1054,7 +1240,13 @@
       renderAllOptionGroups();
       handleApplicantChanged(els.inputApplicant.value, true);
 
-      if (showDiagnostic && data.sheetStatus) {
+      if (data.fallbackFromCloud) {
+        if (showDiagnostic) {
+          els.diagBox.classList.remove('hidden');
+          els.diagBox.classList.add('err');
+          els.diagBox.innerHTML = `<strong>⚠️ 雲端連線異常，已自動切換至本機模式</strong><br/>原因：${escapeHtml(data.cloudError)}<br/>請確認 Apps Script 已部署為「網路應用程式」且誰可以存取為「所有人」。`;
+        }
+      } else if (showDiagnostic && data.sheetStatus) {
         els.diagBox.classList.remove('hidden', 'err');
         els.diagBox.innerHTML = `
           <strong>✅ Google Sheet 連線成功！</strong><br/>
@@ -1064,11 +1256,12 @@
         `;
       }
     } catch (err) {
+      updateConnectionBadges();
       showToast(`載入清單失敗：${err.message}`, 'error');
       if (showDiagnostic) {
         els.diagBox.classList.remove('hidden');
         els.diagBox.classList.add('err');
-        els.diagBox.innerHTML = `<strong>❌ 連線失敗</strong><br/>${escapeHtml(err.message)}<br/>請確認 Apps Script 已部署為「網路應用程式」且存取權限設為「所有人」。`;
+        els.diagBox.innerHTML = `<strong>❌ 連線失敗</strong><br/>${escapeHtml(err.message)}`;
       }
     } finally {
       setLoading(false);
@@ -1086,6 +1279,20 @@
     });
     els.connStatusBtn.addEventListener('click', () => switchTab('settings'));
     els.goSettingsFromRibbon.addEventListener('click', () => switchTab('settings'));
+    els.goSettingsFromError.addEventListener('click', () => switchTab('settings'));
+    els.btnRetryCloud.addEventListener('click', async () => {
+      api.resetCloudFallback();
+      await initDataFromSource(false);
+      if (api.isCloudMode()) {
+        showToast('已重新連線至 Google Sheet！', 'success');
+      }
+    });
+
+    // 監聽執行中途發生雲端連線異常，立即顯示頂部警告並切換本機模式
+    api.onCloudFallback((errMsg) => {
+      updateConnectionBadges();
+      showToast(`Google Sheet 連線異常，已自動切換為本機模式（${errMsg}）`, 'error');
+    });
 
     // Combobox 綁定
     setupCombobox({
@@ -1105,7 +1312,11 @@
     setupCombobox({
       inputEl: els.inputIdentity,
       dropdownEl: els.dropdownIdentity,
-      getOptions: () => state.lists['身份'] || []
+      getOptions: () => withOtherOption(state.lists['身份'] || []),
+      onSelect: (val) => {
+        syncOtherInputsVisibility();
+        if (val === '其他') els.inputIdentityOther.focus();
+      }
     });
 
     // 日期事件
@@ -1152,20 +1363,23 @@
     els.inputMealNames.addEventListener('input', updateNamePreviews);
     els.inputNoMealNames.addEventListener('input', updateNamePreviews);
 
-    // 清除用餐需求
+    // 清除用餐需求 / 飲料需求
     els.btnClearNeeds.addEventListener('click', () => {
       state.selectedNeeds.clear();
+      els.inputNeedsOther.value = '';
       renderAllOptionGroups();
     });
 
-    // 重置表單
-    els.btnResetForm.addEventListener('click', () => {
-      clearDetailFieldsOnly();
-      state.selectedLocation = '';
-      state.selectedDrink = '無';
-      state.selectedPortion = '1B';
-      state.forceNewBatch = false;
+    els.btnClearDrink.addEventListener('click', () => {
+      state.selectedDrink = '';
+      els.inputDrinkOther.value = '';
       renderAllOptionGroups();
+    });
+
+    // 重置表單（恢復預設：餐別不預設、飲料不預設、餐量 1B、送餐地點 義工教室）
+    els.btnResetForm.addEventListener('click', () => {
+      clearDetailFieldsOnly(false);
+      state.forceNewBatch = false;
       showToast('已清除表單內容', 'info');
     });
 
@@ -1225,16 +1439,26 @@
         showToast('網址格式應為 https://script.google.com/macros/s/.../exec', 'warn');
       }
       cfg.setGasUrl(url);
+      api.resetCloudFallback();
       await initDataFromSource(true);
-      if (url) showToast('已儲存並完成連線測試', 'success');
+      if (url && api.isCloudMode()) showToast('已儲存並完成連線測試', 'success');
+    });
+
+    els.btnRestoreDefaultGas.addEventListener('click', async () => {
+      const defUrl = cfg.resetGasUrlToDefault();
+      els.inputGasUrl.value = defUrl;
+      api.resetCloudFallback();
+      await initDataFromSource(true);
+      if (api.isCloudMode()) showToast('已恢復系統預設 GAS 連線網址', 'success');
     });
 
     els.btnUseDemoMode.addEventListener('click', async () => {
       cfg.setGasUrl('');
+      api.resetCloudFallback();
       els.inputGasUrl.value = '';
       els.diagBox.classList.add('hidden');
       await initDataFromSource(false);
-      showToast('已切換為本機測試模式', 'info');
+      showToast('已手動切換為本機測試模式', 'info');
     });
 
     els.btnResetDemoData.addEventListener('click', () => {

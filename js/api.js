@@ -4,6 +4,38 @@
 window.MealAPI = (function () {
   const { STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, getGasUrl } = window.AppConfig;
 
+  let runtimeLocalFallback = false;
+  let lastCloudError = '';
+  let fallbackListeners = [];
+
+  function onCloudFallback(fn) {
+    if (typeof fn === 'function') fallbackListeners.push(fn);
+  }
+
+  function triggerCloudFallback(errMsg) {
+    runtimeLocalFallback = true;
+    lastCloudError = errMsg || '無法連線至 Google Apps Script';
+    fallbackListeners.forEach((fn) => {
+      try { fn(lastCloudError); } catch (e) { /* ignore */ }
+    });
+  }
+
+  function resetCloudFallback() {
+    runtimeLocalFallback = false;
+    lastCloudError = '';
+  }
+
+  function getConnectionState() {
+    const configured = Boolean(getGasUrl());
+    if (!configured) {
+      return { mode: 'manual-local', cloudError: '' };
+    }
+    if (runtimeLocalFallback) {
+      return { mode: 'fallback-local', cloudError: lastCloudError };
+    }
+    return { mode: 'cloud', cloudError: '' };
+  }
+
   /**
    * 建立本機展示範例資料（對應 1219午齋登記及配送明細表_完整版_v15，方便立即體驗與測試匯出）
    */
@@ -221,16 +253,37 @@ window.MealAPI = (function () {
   }
 
   function isCloudMode() {
-    return Boolean(getGasUrl());
+    return Boolean(getGasUrl()) && !runtimeLocalFallback;
+  }
+
+  async function fetchWithTimeout(url, options, timeoutMs = 15000) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+      return res;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new Error('連線逾時（超過 15 秒無回應）');
+      }
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function gasGet(params) {
     const base = getGasUrl();
     const qs = new URLSearchParams(params).toString();
     const url = `${base}${base.includes('?') ? '&' : '?'}${qs}`;
-    const res = await fetch(url, { method: 'GET', redirect: 'follow' });
+    const res = await fetchWithTimeout(url, { method: 'GET', redirect: 'follow' });
     if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
-    const data = await res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      throw new Error('伺服器回傳格式異常（請確認 Apps Script 存取權限為「所有人」）');
+    }
     if (!data.ok) throw new Error(data.error || 'Google Sheets API 回傳錯誤');
     return data;
   }
@@ -238,25 +291,24 @@ window.MealAPI = (function () {
   async function gasPost(body) {
     const base = getGasUrl();
     // 使用 text/plain 避開 GAS CORS preflight 限制，Code.gs 仍可直接 JSON.parse
-    const res = await fetch(base, {
+    const res = await fetchWithTimeout(base, {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body)
     });
     if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
-    const data = await res.json();
+    let data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      throw new Error('伺服器回傳格式異常（請確認 Apps Script 存取權限為「所有人」）');
+    }
     if (!data.ok) throw new Error(data.error || '寫入 Google Sheets 失敗');
     return data;
   }
 
-  /**
-   * 讀取初始化清單與申請人組別對應
-   */
-  async function fetchInit() {
-    if (isCloudMode()) {
-      return await gasGet({ action: 'init' });
-    }
+  function buildLocalInitResponse(extra) {
     const now = getTaipeiNowParts();
     const allGroups = [];
     Object.values(DEFAULT_APPLICANT_GROUPS).forEach((arr) => {
@@ -275,8 +327,29 @@ window.MealAPI = (function () {
         todayTaipei: now.dateSlash,
         taipeiHour: now.hour,
         isTodayLocked: now.hour >= window.AppConfig.LOCK_HOUR
-      }
+      },
+      ...(extra || {})
     };
+  }
+
+  /**
+   * 讀取初始化清單與申請人組別對應（若雲端連線失敗自動切至本機模式並回報警告）
+   */
+  async function fetchInit() {
+    if (getGasUrl() && !runtimeLocalFallback) {
+      try {
+        const res = await gasGet({ action: 'init' });
+        resetCloudFallback();
+        return res;
+      } catch (err) {
+        triggerCloudFallback(err.message);
+        return buildLocalInitResponse({
+          fallbackFromCloud: true,
+          cloudError: err.message
+        });
+      }
+    }
+    return buildLocalInitResponse();
   }
 
   /**
@@ -285,12 +358,16 @@ window.MealAPI = (function () {
   async function lookupRecords(applicant, group, dateStr) {
     const slashDate = toSlashDate(dateStr);
     if (isCloudMode()) {
-      return await gasGet({
-        action: 'lookup',
-        applicant: applicant.trim(),
-        group: group.trim(),
-        date: slashDate
-      });
+      try {
+        return await gasGet({
+          action: 'lookup',
+          applicant: applicant.trim(),
+          group: group.trim(),
+          date: slashDate
+        });
+      } catch (err) {
+        triggerCloudFallback(err.message);
+      }
     }
     const all = loadDemoRecords();
     const records = all.filter(
@@ -299,7 +376,8 @@ window.MealAPI = (function () {
     return {
       ok: true,
       records,
-      lockInfo: checkDateLocked(slashDate)
+      lockInfo: checkDateLocked(slashDate),
+      fallbackFromCloud: runtimeLocalFallback
     };
   }
 
@@ -310,12 +388,16 @@ window.MealAPI = (function () {
     const fromSlash = toSlashDate(dateFrom);
     const toSlash = toSlashDate(dateTo || dateFrom);
     if (isCloudMode()) {
-      return await gasGet({
-        action: 'query',
-        dateFrom: fromSlash,
-        dateTo: toSlash,
-        mealType: mealType || ''
-      });
+      try {
+        return await gasGet({
+          action: 'query',
+          dateFrom: fromSlash,
+          dateTo: toSlash,
+          mealType: mealType || ''
+        });
+      } catch (err) {
+        triggerCloudFallback(err.message);
+      }
     }
     const all = loadDemoRecords();
     const records = all.filter((r) => {
@@ -325,7 +407,7 @@ window.MealAPI = (function () {
       if (mealType && mealType !== '全部' && r.mealType !== mealType) return false;
       return true;
     });
-    return { ok: true, records };
+    return { ok: true, records, fallbackFromCloud: runtimeLocalFallback };
   }
 
   /**
@@ -343,7 +425,13 @@ window.MealAPI = (function () {
     };
 
     if (isCloudMode()) {
-      return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew) });
+      try {
+        return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew) });
+      } catch (err) {
+        // 若為 07:00 鎖定錯誤不切本機，直接拋出給使用者
+        if (String(err.message || '').includes('鎖定')) throw err;
+        triggerCloudFallback(err.message);
+      }
     }
 
     const all = loadDemoRecords();
@@ -366,14 +454,14 @@ window.MealAPI = (function () {
       const updated = { ...normalized, id: all[idx].id, updatedAt: nowStr };
       all[idx] = updated;
       saveDemoRecords(all);
-      return { ok: true, id: updated.id, updatedAt: nowStr };
+      return { ok: true, id: updated.id, updatedAt: nowStr, savedLocally: true };
     }
 
-    const newId = `DEMO_${Date.now()}`;
+    const newId = `LOCAL_${Date.now()}`;
     const created = { ...normalized, id: newId, updatedAt: nowStr };
     all.push(created);
     saveDemoRecords(all);
-    return { ok: true, id: newId, updatedAt: nowStr };
+    return { ok: true, id: newId, updatedAt: nowStr, savedLocally: true };
   }
 
   /**
@@ -385,11 +473,16 @@ window.MealAPI = (function () {
       throw new Error(lockInfo.reason);
     }
     if (isCloudMode()) {
-      return await gasPost({ action: 'delete', id });
+      try {
+        return await gasPost({ action: 'delete', id });
+      } catch (err) {
+        if (String(err.message || '').includes('鎖定')) throw err;
+        triggerCloudFallback(err.message);
+      }
     }
     const all = loadDemoRecords().filter((r) => r.id !== id);
     saveDemoRecords(all);
-    return { ok: true, deletedId: id };
+    return { ok: true, deletedId: id, savedLocally: true };
   }
 
   function resetDemoData() {
@@ -400,6 +493,9 @@ window.MealAPI = (function () {
 
   return {
     isCloudMode,
+    getConnectionState,
+    onCloudFallback,
+    resetCloudFallback,
     fetchInit,
     lookupRecords,
     queryRecords,

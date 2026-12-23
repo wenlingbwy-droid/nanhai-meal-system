@@ -55,11 +55,25 @@
       </nav>
     </header>
 
-    <!-- 本機測試模式提醒條 -->
+    <!-- 雲端連線異常警告橫幅（自動切換本機模式時顯示） -->
+    <div class="cloud-error-banner hidden" id="cloudErrorBanner" role="alert">
+      <div class="container cloud-error-inner">
+        <div class="cloud-error-msg">
+          <strong>⚠️ Google Sheet 雲端連線異常，已自動切換為「本機模式」</strong>
+          <span id="cloudErrorDetail">請檢查網路連線或 Apps Script 部署權限；目前資料僅暫存於本機瀏覽器。</span>
+        </div>
+        <div class="cloud-error-actions">
+          <button type="button" class="btn btn-sm btn-retry" id="btnRetryCloud">🔄 重新嘗試連線</button>
+          <button type="button" class="btn-link" id="goSettingsFromError">檢查連線設定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 手動本機測試模式提醒條 -->
     <div class="demo-ribbon hidden" id="demoRibbon">
       <div class="container demo-ribbon-inner">
-        <span>🧪 目前為 <strong>本機測試模式</strong>（內含 12/19 範例資料，可立即測試填報與 Excel 匯出）。若要正式讀寫 Google Sheet，請先完成 Apps Script 連線。</span>
-        <button type="button" class="btn-link" id="goSettingsFromRibbon">前往連線設定 →</button>
+        <span>🧪 目前已手動切換為 <strong>本機測試模式</strong>（內含 12/19 範例資料，資料不會寫入 Google Sheet）。</span>
+        <button type="button" class="btn-link" id="goSettingsFromRibbon">切回雲端連線 →</button>
       </div>
     </div>
 
@@ -217,49 +231,68 @@
                     type="text"
                     id="inputIdentity"
                     class="text-input combo-input"
-                    placeholder="選擇或自行輸入身份"
+                    placeholder="選擇身份（可選「其他」或自行輸入）"
                     autocomplete="off"
                   />
                   <button type="button" class="combo-toggle" aria-label="展開身份清單">▾</button>
                   <div class="combo-dropdown hidden" id="dropdownIdentity"></div>
                 </div>
+                <div class="other-input-wrap hidden" id="identityOtherWrap">
+                  <label class="other-label required" for="inputIdentityOther">請填寫其他身份</label>
+                  <input type="text" id="inputIdentityOther" class="text-input" placeholder="請輸入其他身份（必填）" />
+                </div>
               </div>
 
-              <!-- 餐別 (單選 button) -->
+              <!-- 餐別 (單選 button，不預設) -->
               <div class="field-group">
-                <label class="field-label required">餐別（單選）</label>
+                <label class="field-label required">餐別（單選，請點選）</label>
                 <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
               </div>
             </div>
 
-            <!-- 餐量 (單選 button，對應 Excel 5種規格) -->
+            <!-- 餐量 (單選 button，預設 1B) -->
             <div class="field-group">
               <div class="label-row">
-                <label class="field-label required">餐量規格（單選，對應配送表份量）</label>
+                <label class="field-label required">餐量規格（單選，預設 1B）</label>
                 <span class="field-sub-inline">本筆用餐人員共用此餐量；若同組有不同餐量可按上方「＋ 同日新增另一筆」</span>
               </div>
               <div class="btn-group" id="groupPortion" role="radiogroup" aria-label="餐量"></div>
             </div>
 
-            <!-- 送餐地點 (單選 button) -->
+            <!-- 送餐地點 (單選 button，預設 義工教室，可選其他) -->
             <div class="field-group">
-              <label class="field-label required">送餐地點（單選）</label>
+              <label class="field-label required">送餐地點（單選，預設義工教室）</label>
               <div class="btn-group" id="groupLocation" role="radiogroup" aria-label="送餐地點"></div>
+              <div class="other-input-wrap hidden" id="locationOtherWrap">
+                <label class="other-label required" for="inputLocationOther">請填寫其他送餐地點</label>
+                <input type="text" id="inputLocationOther" class="text-input" placeholder="請輸入送餐地點名稱（必填）" />
+              </div>
             </div>
 
-            <!-- 用餐需求 (多選 button) -->
+            <!-- 用餐需求 (多選 button，可選其他) -->
             <div class="field-group">
               <div class="label-row">
                 <label class="field-label">用餐需求（可多選）</label>
                 <button type="button" class="btn-text-xs" id="btnClearNeeds">清除選擇</button>
               </div>
               <div class="btn-group" id="groupNeeds" role="group" aria-label="用餐需求"></div>
+              <div class="other-input-wrap hidden" id="needsOtherWrap">
+                <label class="other-label required" for="inputNeedsOther">請填寫其他用餐需求</label>
+                <input type="text" id="inputNeedsOther" class="text-input" placeholder="請輸入其他用餐需求（必填）" />
+              </div>
             </div>
 
-            <!-- 飲料需求 (單選 button) -->
+            <!-- 飲料需求 (單選 button，不預設，可選其他) -->
             <div class="field-group">
-              <label class="field-label">飲料需求（單選）</label>
+              <div class="label-row">
+                <label class="field-label">飲料需求（單選，請依需要點選）</label>
+                <button type="button" class="btn-text-xs" id="btnClearDrink">清除選擇</button>
+              </div>
               <div class="btn-group" id="groupDrink" role="radiogroup" aria-label="飲料需求"></div>
+              <div class="other-input-wrap hidden" id="drinkOtherWrap">
+                <label class="other-label required" for="inputDrinkOther">請填寫其他飲料需求</label>
+                <input type="text" id="inputDrinkOther" class="text-input" placeholder="請輸入其他飲料需求（必填）" />
+              </div>
             </div>
 
             <div class="grid-2">
@@ -499,7 +532,8 @@
           </div>
 
           <div class="settings-actions">
-            <button type="button" class="btn btn-outline" id="btnUseDemoMode">切換為本機測試模式</button>
+            <button type="button" class="btn btn-outline" id="btnRestoreDefaultGas">恢復系統預設 GAS 網址</button>
+            <button type="button" class="btn btn-outline" id="btnUseDemoMode">手動切換為本機測試模式</button>
             <button type="button" class="btn btn-outline" id="btnResetDemoData">重置 12/19 示範資料</button>
           </div>
 
