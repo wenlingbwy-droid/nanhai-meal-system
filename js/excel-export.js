@@ -245,7 +245,7 @@
     ws1.mergeCells('G1:L2');
 
     ws1.getCell('A1').value = {
-      formula: `TEXT(F1,"mm/dd")&" ("&TEXT(F1,"aaa")&") ${mealType}登記及配送明細表"`,
+      formula: `TEXT(F1,"mm/dd")&" (週"&MID("日一二三四五六",WEEKDAY(F1,1),1)&") ${mealType}登記及配送明細表"`,
       result: `${mmdd} (${wk}) ${mealType}登記及配送明細表`
     };
     styleCell(ws1.getCell('A1'), {
@@ -557,7 +557,7 @@
     ws2.mergeCells('A3:I3');
 
     ws2.getCell('A1').value = {
-      formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" ("&TEXT('1_依送餐地點分類'!F1,"aaa")&") 大寮各送餐地點餐量分配與分裝明細表"`,
+      formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" (週"&MID("日一二三四五六",WEEKDAY('1_依送餐地點分類'!F1,1),1)&") 大寮各送餐地點餐量分配與分裝明細表"`,
       result: `${mmdd} (${wk}) 大寮各送餐地點餐量分配與分裝明細表`
     };
     styleCell(ws2.getCell('A1'), {
