@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>南海寺・用餐回報及統計系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -37,7 +37,7 @@
           <button type="button" class="status-pill conn-pill" id="connStatusBtn" title="點擊重新連線並同步 Google Sheet 最新清單">
             <span id="connStatusText">連線檢查中...</span>
           </button>
-          <button type="button" class="btn btn-amber" id="openExportModalBtn">
+          <button type="button" class="btn btn-amber btn-export-top" id="openExportModalBtn">
             📥 匯出當日用餐 Excel
           </button>
         </div>
@@ -68,24 +68,42 @@
     </div>
 
     <main class="container main-content">
-      <!-- ==================== Tab 1: 用餐回報 ==================== -->
+      <!-- ==================== Tab 1: 用餐回報（四步驟精靈） ==================== -->
       <section class="tab-panel active" id="tab-report">
-        <!-- 兩步驟進度指示器 -->
-        <div class="stepper" aria-label="填報步驟">
-          <div class="step-item active" id="stepIndicator1">
-            <span class="step-num">1</span>
-            <span class="step-label">填寫回報與名單</span>
-          </div>
-          <div class="step-line"></div>
-          <div class="step-item" id="stepIndicator2">
-            <span class="step-num">2</span>
-            <span class="step-label">確認名單正確性並儲存</span>
-          </div>
+        <!-- 從多日期查詢跳轉進來時的返回條 -->
+        <div class="back-query-bar hidden" id="backToQueryBar">
+          <button type="button" class="btn btn-sm btn-outline" id="btnBackToQuery">
+            ← 返回多日期查詢結果
+          </button>
+          <span class="back-query-info" id="backToQueryInfo">可隨時返回原查詢列表繼續檢視</span>
         </div>
 
-        <!-- 步驟一：表單填報 -->
+        <!-- 四步驟進度指示器 -->
+        <div class="stepper" aria-label="填報步驟">
+          <button type="button" class="step-item active" id="stepIndicator1" data-step="1">
+            <span class="step-num">1</span>
+            <span class="step-label">基本與名單</span>
+          </button>
+          <div class="step-line"></div>
+          <button type="button" class="step-item" id="stepIndicator2" data-step="2">
+            <span class="step-num">2</span>
+            <span class="step-label">用餐填寫</span>
+          </button>
+          <div class="step-line"></div>
+          <button type="button" class="step-item" id="stepIndicator3" data-step="3">
+            <span class="step-num">3</span>
+            <span class="step-label">茶水飲料</span>
+          </button>
+          <div class="step-line"></div>
+          <button type="button" class="step-item" id="stepIndicator4" data-step="4">
+            <span class="step-num">4</span>
+            <span class="step-label">確認儲存</span>
+          </button>
+        </div>
+
+        <!-- ==================== 步驟 1：基本資料與人員名單 ==================== -->
         <div id="reportStep1">
-          <!-- 區塊 1：申請人、組別、日期（自動查詢既有紀錄） -->
+          <!-- 區塊 1：申請人、組別、日期、身份 -->
           <div class="card">
             <div class="card-header">
               <h2>一、基本資料與既有紀錄查詢</h2>
@@ -93,7 +111,7 @@
             </div>
 
             <div class="grid-3">
-              <!-- 申請人 (可搜尋下拉＋支援自由輸入) -->
+              <!-- 申請人 (電腦下拉 / 手機底部抽屜＋支援自由輸入) -->
               <div class="field-group">
                 <label class="field-label required" for="inputApplicant">申請人（護淨）</label>
                 <div class="combobox" data-combo="applicant">
@@ -101,7 +119,7 @@
                     type="text"
                     id="inputApplicant"
                     class="text-input combo-input"
-                    placeholder="選擇或直接輸入非清單人員"
+                    placeholder="點選或輸入非清單人員"
                     autocomplete="off"
                   />
                   <button type="button" class="combo-toggle" aria-label="展開申請人清單">▾</button>
@@ -118,7 +136,7 @@
                     type="text"
                     id="inputGroup"
                     class="text-input combo-input"
-                    placeholder="選擇負責組別或自行輸入單位"
+                    placeholder="點選負責組別或自行輸入單位"
                     autocomplete="off"
                   />
                   <button type="button" class="combo-toggle" aria-label="展開組別清單">▾</button>
@@ -129,7 +147,7 @@
 
               <!-- 日期 -->
               <div class="field-group">
-                <label class="field-label required" for="inputDate">用餐日期</label>
+                <label class="field-label required" for="inputDate">日期</label>
                 <div class="date-input-wrap">
                   <input type="date" id="inputDate" class="text-input" />
                 </div>
@@ -139,6 +157,26 @@
                   <button type="button" class="chip-mini hidden" id="btnDateDemo1219">12/19 範例</button>
                   <span class="weekday-badge" id="selectedWeekday"></span>
                 </div>
+              </div>
+            </div>
+
+            <!-- 身份 -->
+            <div class="field-group identity-row-wrap">
+              <label class="field-label" for="inputIdentity">身份</label>
+              <div class="combobox" data-combo="identity">
+                <input
+                  type="text"
+                  id="inputIdentity"
+                  class="text-input combo-input"
+                  placeholder="點選身份（可選「其他」或自行輸入）"
+                  autocomplete="off"
+                />
+                <button type="button" class="combo-toggle" aria-label="展開身份清單">▾</button>
+                <div class="combo-dropdown hidden" id="dropdownIdentity"></div>
+              </div>
+              <div class="other-input-wrap hidden" id="identityOtherWrap">
+                <label class="other-label required" for="inputIdentityOther">請填寫其他身份</label>
+                <input type="text" id="inputIdentityOther" class="text-input" placeholder="請輸入其他身份（必填）" />
               </div>
             </div>
 
@@ -167,11 +205,11 @@
             </div>
           </div>
 
-          <!-- 區塊 2：用餐姓名與不用餐姓名 (Textarea 智慧分割) -->
+          <!-- 區塊 2：用餐姓名與不用餐姓名 -->
           <div class="card" id="namesCard">
             <div class="card-header">
-              <h2>二、人員名單（支援一次貼上多人）</h2>
-              <span class="card-hint">自動分割並僅保留中、英文字判斷人數，例如 <code>1.小明 2. 小福</code> 或 <code>小明；小福</code></span>
+              <h2>二、人員名單（支援一次貼上多人或團體人數）</h2>
+              <span class="card-hint">支援 <code>1.小明 2. 小福</code>、<code>小明；小福</code>，以及 <code>泥作2人</code>（自動展開為 <code>泥作1、泥作2</code>）</span>
             </div>
 
             <div class="grid-2">
@@ -184,7 +222,7 @@
                   id="inputMealNames"
                   class="textarea-input"
                   rows="5"
-                  placeholder="可直接貼上 LINE 名單，例如：&#10;1.王小明 2.陳小福&#10;或 小明；小福、Amy"
+                  placeholder="可直接貼上 LINE 名單，例如：&#10;1.王小明 2.陳小福&#10;或 小明；小福&#10;或 泥作2人（自動展開2位）"
                 ></textarea>
                 <div class="parsed-preview" id="mealParsedPreview"></div>
               </div>
@@ -198,53 +236,40 @@
                   id="inputNoMealNames"
                   class="textarea-input"
                   rows="5"
-                  placeholder="若有入寺但不用餐人員請貼於此處（選填）"
+                  placeholder="若有入寺但不用餐人員請貼於此處（若全組不用餐，下一步將自動略過用餐填寫）"
                 ></textarea>
                 <div class="parsed-preview" id="noMealParsedPreview"></div>
               </div>
             </div>
           </div>
 
-          <!-- 區塊 3：餐點、餐量、地點與特殊需求 -->
+          <div class="action-bar">
+            <button type="button" class="btn btn-outline" id="btnResetForm">清除重填</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnStep1Next">
+              下一步 →
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================== 步驟 2：用餐填寫（僅有人用餐時顯示） ==================== -->
+        <div id="reportStep2" class="hidden">
           <div class="card" id="mealDetailsCard">
             <div class="card-header">
-              <h2>三、身份、餐別與配送需求</h2>
-              <span class="card-hint">選項自動同步 Google Sheet「清單」工作表</span>
+              <h2>步驟 2：用餐填寫</h2>
+              <span class="card-hint" id="step2MealCountHint">本次用餐人數：0 人</span>
             </div>
 
-            <div class="grid-2">
-              <!-- 身份 -->
-              <div class="field-group">
-                <label class="field-label" for="inputIdentity">身份</label>
-                <div class="combobox" data-combo="identity">
-                  <input
-                    type="text"
-                    id="inputIdentity"
-                    class="text-input combo-input"
-                    placeholder="選擇身份（可選「其他」或自行輸入）"
-                    autocomplete="off"
-                  />
-                  <button type="button" class="combo-toggle" aria-label="展開身份清單">▾</button>
-                  <div class="combo-dropdown hidden" id="dropdownIdentity"></div>
-                </div>
-                <div class="other-input-wrap hidden" id="identityOtherWrap">
-                  <label class="other-label required" for="inputIdentityOther">請填寫其他身份</label>
-                  <input type="text" id="inputIdentityOther" class="text-input" placeholder="請輸入其他身份（必填）" />
-                </div>
-              </div>
-
-              <!-- 餐別 (單選 button，不預設) -->
-              <div class="field-group">
-                <label class="field-label required">餐別（單選，請點選）</label>
-                <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
-              </div>
+            <!-- 餐別 (單選 button，不預設) -->
+            <div class="field-group">
+              <label class="field-label required">餐別（單選，請點選）</label>
+              <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
             </div>
 
             <!-- 餐量 (單選 button，預設 1B) -->
             <div class="field-group">
               <div class="label-row">
                 <label class="field-label required">餐量規格（單選，預設 1B）</label>
-                <span class="field-sub-inline">本筆用餐人員共用此餐量；若同組有不同餐量可按上方「＋ 同日新增另一筆」</span>
+                <span class="field-sub-inline">本筆用餐人員共用此餐量；若同組有不同餐量可於步驟 1 按「＋ 同日新增另一筆」</span>
               </div>
               <div class="btn-group" id="groupPortion" role="radiogroup" aria-label="餐量"></div>
             </div>
@@ -269,19 +294,6 @@
               <div class="other-input-wrap hidden" id="needsOtherWrap">
                 <label class="other-label required" for="inputNeedsOther">請填寫其他用餐需求</label>
                 <input type="text" id="inputNeedsOther" class="text-input" placeholder="請輸入其他用餐需求（必填）" />
-              </div>
-            </div>
-
-            <!-- 飲料需求 (單選 button，不預設，可選其他) -->
-            <div class="field-group">
-              <div class="label-row">
-                <label class="field-label">飲料需求（單選，請依需要點選）</label>
-                <button type="button" class="btn-text-xs" id="btnClearDrink">清除選擇</button>
-              </div>
-              <div class="btn-group" id="groupDrink" role="radiogroup" aria-label="飲料需求"></div>
-              <div class="other-input-wrap hidden" id="drinkOtherWrap">
-                <label class="other-label required" for="inputDrinkOther">請填寫其他飲料需求</label>
-                <input type="text" id="inputDrinkOther" class="text-input" placeholder="請輸入其他飲料需求（必填）" />
               </div>
             </div>
 
@@ -311,21 +323,73 @@
             </div>
           </div>
 
-          <!-- 步驟一底部按鈕 -->
           <div class="action-bar">
-            <button type="button" class="btn btn-outline" id="btnResetForm">清除重填</button>
-            <button type="button" class="btn btn-primary btn-lg" id="btnNextStep">
-              下一步：確認名單與回報內容 →
-            </button>
+            <button type="button" class="btn btn-outline" id="btnStep2Back">← 上一步：基本與名單</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnStep2Next">下一步：茶水飲料 →</button>
           </div>
         </div>
 
-        <!-- 步驟二：確認人員名單（可修改、新增、刪除）並儲存 -->
-        <div id="reportStep2" class="hidden">
+        <!-- ==================== 步驟 3：茶水飲料填寫（選填，可略過） ==================== -->
+        <div id="reportStep3" class="hidden">
+          <div class="alert alert-info hidden" id="step3NoMealBanner">
+            <div class="alert-icon">🙌</div>
+            <div class="alert-body">
+              <strong>本筆無人員用餐，已自動略過「用餐填寫」</strong>
+              <p>茶水飲料為選填項目；若不需要茶水飲料，直接點下方「下一步：確認名單與儲存」即可！</p>
+            </div>
+          </div>
+
+          <div class="card" id="drinkDetailsCard">
+            <div class="card-header">
+              <h2>步驟 3：茶水飲料填寫（選填）</h2>
+              <span class="card-hint">除了「當日茶水」外，其餘飲料皆可複選並各自填寫數量（單位：B）；不需飲料可直接下一步</span>
+            </div>
+
+            <!-- 飲料需求 (多選 button，除當日茶水/無外可複選，可選其他) -->
+            <div class="field-group">
+              <div class="label-row">
+                <label class="field-label">飲料種類（除「當日茶水」外可複選，可不選）</label>
+                <button type="button" class="btn-text-xs" id="btnClearDrink">清除全部</button>
+              </div>
+              <div class="btn-group" id="groupDrink" role="group" aria-label="飲料需求"></div>
+              <div class="other-input-wrap hidden" id="drinkOtherWrap">
+                <label class="other-label required" for="inputDrinkOther">請填寫其他飲料名稱</label>
+                <input type="text" id="inputDrinkOther" class="text-input" placeholder="例如：溫豆漿、無糖綠茶（必填）" />
+              </div>
+            </div>
+
+            <!-- 各已選飲料數量（單位：B） -->
+            <div class="field-group">
+              <label class="field-label">各飲料數量設定（單位：B）</label>
+              <div class="drink-qty-list" id="drinkQtyList">
+                <div class="drink-qty-empty">尚未選擇飲料（茶水飲料為選填，可直接點「下一步」）</div>
+              </div>
+            </div>
+
+            <!-- 僅在略過步驟 2（不用餐）時顯示的備註欄，與 inputNotes 雙向同步 -->
+            <div class="field-group hidden" id="step3NotesWrap">
+              <label class="field-label" for="inputNotesStep3">備註（選填）</label>
+              <input
+                type="text"
+                id="inputNotesStep3"
+                class="text-input"
+                placeholder="若有茶水擺放地點、取用時間或其他事項可補充於此"
+              />
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <button type="button" class="btn btn-outline" id="btnStep3Back">← 上一步</button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnStep3Next">下一步：確認名單與儲存 →</button>
+          </div>
+        </div>
+
+        <!-- ==================== 步驟 4：確認名單與儲存 ==================== -->
+        <div id="reportStep4" class="hidden">
           <div class="card">
             <div class="card-header">
-              <h2>確認人員名單正確性</h2>
-              <span class="card-hint">請核對以下拆解後的姓名，可直接修改、刪除、新增或移動名單</span>
+              <h2>步驟 4：確認人員名單正確性</h2>
+              <span class="card-hint">請核對以下名單，可直接修改、刪除、新增（支援輸入如 <code>泥作2人</code> 自動展開）或移動名單</span>
             </div>
 
             <div class="alert alert-warn hidden" id="duplicateWarning">
@@ -344,7 +408,7 @@
                   <span class="count-pill meal-pill" id="confirmMealCount">0 人</span>
                 </div>
                 <div class="add-person-row">
-                  <input type="text" id="addMealPersonInput" class="text-input" placeholder="輸入姓名後按新增（可一次貼多位）" />
+                  <input type="text" id="addMealPersonInput" class="text-input" placeholder="輸入姓名或團體如 泥作2人" />
                   <button type="button" class="btn btn-sm btn-primary" id="btnAddMealPerson">＋ 新增</button>
                 </div>
                 <div class="person-list" id="confirmMealList"></div>
@@ -357,7 +421,7 @@
                   <span class="count-pill nomeal-pill" id="confirmNoMealCount">0 人</span>
                 </div>
                 <div class="add-person-row">
-                  <input type="text" id="addNoMealPersonInput" class="text-input" placeholder="輸入姓名後按新增（可一次貼多位）" />
+                  <input type="text" id="addNoMealPersonInput" class="text-input" placeholder="輸入姓名或團體如 泥作2人" />
                   <button type="button" class="btn btn-sm btn-outline" id="btnAddNoMealPerson">＋ 新增</button>
                 </div>
                 <div class="person-list" id="confirmNoMealList"></div>
@@ -375,7 +439,7 @@
           </div>
 
           <div class="action-bar">
-            <button type="button" class="btn btn-outline" id="btnBackStep1">← 返回修改表單</button>
+            <button type="button" class="btn btn-outline" id="btnStep4Back">← 上一步：茶水飲料</button>
             <button type="button" class="btn btn-primary btn-lg" id="btnSaveReport">
               ✅ 確認無誤，儲存至 Google Sheet
             </button>
@@ -388,7 +452,7 @@
         <div class="card">
           <div class="card-header">
             <h2>多日期查詢與日常管理統計</h2>
-            <span class="card-hint">可依日期區間、餐別、送餐地點與關鍵字篩選，並點選任一筆檢視或修改</span>
+            <span class="card-hint">可依日期區間、餐別與關鍵字篩選；點選「編輯／檢視」後可一鍵返回原列表</span>
           </div>
 
           <div class="query-toolbar">
@@ -403,10 +467,11 @@
             <div class="field-group">
               <label class="field-label" for="queryMealType">餐別</label>
               <select id="queryMealType" class="text-input">
-                <option value="全部">全部餐別</option>
+                <option value="全部" selected>全部餐別</option>
                 <option value="早齋">早齋</option>
-                <option value="午齋" selected>午齋</option>
+                <option value="午齋">午齋</option>
                 <option value="藥石">藥石</option>
+                <option value="不用餐">不用餐</option>
               </select>
             </div>
             <div class="field-group">
@@ -428,7 +493,7 @@
             <div class="kpi-sub" id="kpiPortionBreakdown">尚無資料</div>
           </div>
           <div class="kpi-card">
-            <div class="kpi-label">回報組數 / 筆數</div>
+            <div class="kpi-label">用餐筆數 / 總筆數</div>
             <div class="kpi-value" id="kpiTotalGroups">0</div>
             <div class="kpi-sub" id="kpiLocationBreakdown">--</div>
           </div>
@@ -497,6 +562,27 @@
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- 手機專用底部抽屜選擇器（徹底解決手機鍵盤遮擋與滑動跳開問題） -->
+  <div class="sheet-backdrop hidden" id="pickerSheetModal" role="dialog" aria-modal="true" aria-labelledby="pickerSheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h3 id="pickerSheetTitle">請選擇項目</h3>
+        <button type="button" class="modal-close" id="closePickerSheetBtn" aria-label="關閉">✕</button>
+      </div>
+      <div class="sheet-search-wrap">
+        <input
+          type="text"
+          id="pickerSheetSearch"
+          class="text-input"
+          placeholder="搜尋清單或直接輸入自訂名稱..."
+          autocomplete="off"
+        />
+      </div>
+      <div class="sheet-list" id="pickerSheetList"></div>
+    </div>
   </div>
 
   <!-- 匯出當日用餐 Excel 彈窗 -->

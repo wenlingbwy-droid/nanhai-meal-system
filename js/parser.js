@@ -1,14 +1,16 @@
 /**
  * 姓名智慧解析引擎
- * 規則：分割字串並僅保留中文字與英文字母，用來精準判斷人數。
- * 範例：
- *   "1.小明 2. 小福" -> ["小明", "小福"] (2人)
- *   "小明；小福"     -> ["小明", "小福"] (2人)
- *   "1、王小明\n2、Amy" -> ["王小明", "Amy"] (2人)
+ * 規則：
+ * 1. 辨識團體人數寫法並自動展開（如「泥作2人」-> ["泥作1", "泥作2"]、「水電3位」-> ["水電1", "水電2", "水電3"]）
+ * 2. 保留已展開編號姓名（如「泥作1、泥作2」重新載入時不重複拆解）
+ * 3. 其餘分割字串僅保留中文字與英文字母（如「1.小明 2. 小福」、「小明；小福」-> ["小明", "小福"]）
  */
 window.NameParser = (function () {
-  // 僅匹配連續的中文（含擴展A區）與英文字母，其餘數字、符號、空白、換行皆作為分隔切點
-  const NAME_TOKEN_REGEX = /[\u4e00-\u9fff\u3400-\u4dbfA-Za-z]+/g;
+  // 依序匹配：(1) 團體人數寫法 (2) 已編號姓名 (3) 一般中英文姓名
+  const COMBINED_TOKEN_REGEX =
+    /([\u4e00-\u9fff\u3400-\u4dbfA-Za-z]+)\s*(?:(\d{1,3})\s*(?:人|位|名|份|個)|[×xX*]\s*(\d{1,3}))|([\u4e00-\u9fff\u3400-\u4dbfA-Za-z]+\d+)(?=$|[\s、,，;；\/\n\r])|([\u4e00-\u9fff\u3400-\u4dbfA-Za-z]+)/g;
+
+  const MAX_EXPAND_PER_GROUP = 200;
 
   /**
    * 將多行或任意格式文字拆解為姓名陣列
@@ -17,9 +19,29 @@ window.NameParser = (function () {
    */
   function parseNames(rawText) {
     if (!rawText || typeof rawText !== 'string') return [];
-    const matches = rawText.match(NAME_TOKEN_REGEX);
-    if (!matches) return [];
-    return matches.map((s) => s.trim()).filter(Boolean);
+    const results = [];
+    let match;
+    COMBINED_TOKEN_REGEX.lastIndex = 0;
+
+    while ((match = COMBINED_TOKEN_REGEX.exec(rawText)) !== null) {
+      if (match[1]) {
+        const baseName = match[1].trim();
+        const count = Math.min(Number(match[2] || match[3] || 0), MAX_EXPAND_PER_GROUP);
+        if (count === 1) {
+          results.push(baseName);
+        } else if (count > 1) {
+          for (let i = 1; i <= count; i++) {
+            results.push(`${baseName}${i}`);
+          }
+        }
+      } else if (match[4]) {
+        results.push(match[4].trim());
+      } else if (match[5]) {
+        results.push(match[5].trim());
+      }
+    }
+
+    return results.filter(Boolean);
   }
 
   /**

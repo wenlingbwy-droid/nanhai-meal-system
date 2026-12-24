@@ -52,7 +52,7 @@ const DEFAULT_LISTS = {
   餐量: ['1B', '1.5B', '2B', '0.7B', '包饅'],
   用餐需求: ['X湯', 'X水果', 'X副食', 'X奶製品', '貴賓', '外帶', '自備餐盒'],
   送餐地點: ['自取', '義工教室', '巡查亭', '客1', '客2', '簡報1', '簡報2', '陽光廚房', '行3', '守衛亭'],
-  飲料需求: ['無', '壺裝(手調)', '瓶裝', '熱飲', '冷飲', '白開水', '運動飲料', '無咖啡因'],
+  飲料需求: ['當日茶水', '常溫開水', '熱開水', '冰的運動飲料', '壺裝(手調)', '瓶裝', '熱飲', '冷飲', '無咖啡因'],
   餐具需求: ['自備餐具', '免洗筷', '免洗湯匙', '免洗筷＋湯匙']
 };
 
@@ -363,6 +363,11 @@ function readReports_(ss) {
       updatedAt = String(updatedRaw || '').trim();
     }
 
+    const parsedMealCount = rawMealCount !== '' && !isNaN(Number(rawMealCount)) ? Number(rawMealCount) : countNames_(mealNames);
+    const parsedNoMealCount = rawNoMealCount !== '' && !isNaN(Number(rawNoMealCount)) ? Number(rawNoMealCount) : countNames_(noMealNames);
+    const rawMealType = String(getVal(col.mealType) || '').trim();
+    const rawPortion = String(getVal(col.portion) || '').trim();
+
     records.push({
       rowNumber: r + 1,
       id: String(getVal(col.id) || ('ROW_' + (r + 1))).trim(),
@@ -370,12 +375,12 @@ function readReports_(ss) {
       group: group,
       date: date,
       noMealNames: noMealNames,
-      noMealCount: rawNoMealCount !== '' && !isNaN(Number(rawNoMealCount)) ? Number(rawNoMealCount) : countNames_(noMealNames),
+      noMealCount: parsedNoMealCount,
       mealNames: mealNames,
-      mealCount: rawMealCount !== '' && !isNaN(Number(rawMealCount)) ? Number(rawMealCount) : countNames_(mealNames),
+      mealCount: parsedMealCount,
       identity: String(getVal(col.identity) || '').trim(),
-      mealType: String(getVal(col.mealType) || '午齋').trim(),
-      portion: String(getVal(col.portion) || '1B').trim(),
+      mealType: rawMealType || (parsedMealCount > 0 ? '午齋' : '不用餐'),
+      portion: rawPortion || (parsedMealCount > 0 ? '1B' : ''),
       needs: String(getVal(col.needs) || '').trim(),
       location: String(getVal(col.location) || '').trim(),
       drink: String(getVal(col.drink) || '').trim(),
@@ -510,14 +515,17 @@ function doPost(e) {
         if (byId) targetRow = byId.rowNumber;
       }
 
+      const mealCountNum = Number(rec.mealCount || 0);
+      const safeMealType = String(rec.mealType || (mealCountNum === 0 ? '不用餐' : '')).trim();
+      const safePortion = mealCountNum === 0 ? '' : String(rec.portion || '1B').trim();
+
       // 若未帶入 ID 且沒有強制新增，依 申請人+組別+日期+餐別 自動比對是否更新
       if (targetRow === -1 && !payload.forceNew) {
-        const mealType = String(rec.mealType || '午齋').trim();
         const byKey = existingRecords.find(function (x) {
           return x.applicant === String(rec.applicant || '').trim()
             && x.group === String(rec.group || '').trim()
             && x.date === dateStr
-            && x.mealType === mealType;
+            && x.mealType === safeMealType;
         });
         if (byKey) {
           targetRow = byKey.rowNumber;
@@ -537,19 +545,19 @@ function doPost(e) {
         '用餐姓名': String(rec.mealNames || '').trim(),
         '身份': String(rec.identity || '').trim(),
         '身分': String(rec.identity || '').trim(),
-        '餐別': String(rec.mealType || '午齋').trim(),
-        '用餐別': String(rec.mealType || '午齋').trim(),
-        '餐量': String(rec.portion || '1B').trim(),
-        '餐量B': String(rec.portion || '1B').trim(),
+        '餐別': safeMealType,
+        '用餐別': safeMealType,
+        '餐量': safePortion,
+        '餐量B': safePortion,
         '用餐需求': String(rec.needs || '').trim(),
-        '送餐地點': String(rec.location || '').trim(),
+        '送餐地點': mealCountNum === 0 ? '' : String(rec.location || '').trim(),
         '飲料需求': String(rec.drink || '').trim(),
         '茶水需求': String(rec.drink || '').trim(),
-        '餐具需求': String(rec.utensils || '').trim(),
+        '餐具需求': mealCountNum === 0 ? '' : String(rec.utensils || '').trim(),
         '備註(包裝與特殊需求)': String(rec.notes || '').trim(),
         '備註': String(rec.notes || '').trim(),
         '不用餐人數': Number(rec.noMealCount || 0),
-        '用餐人數': Number(rec.mealCount || 0),
+        '用餐人數': mealCountNum,
         '最後異動時間': nowStr,
         '更新時間': nowStr,
         '紀錄ID': recordId,
