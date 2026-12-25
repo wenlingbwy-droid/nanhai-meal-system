@@ -2090,6 +2090,208 @@ input[type='date'].text-input {
   color: var(--text-muted);
 }
 
+/* ==================== System User Manual (Mobile-First) ==================== */
+.manual-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manual-toc-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.manual-section {
+  scroll-margin-top: 120px;
+}
+
+.manual-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid #efeae0;
+}
+
+.manual-sec-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.manual-sec-head h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--primary);
+}
+
+.manual-step-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(220px, 290px);
+  gap: 20px;
+  align-items: start;
+  padding: 16px 0;
+  border-bottom: 1px dashed #e6dfd2;
+}
+
+.manual-step-item:first-of-type {
+  padding-top: 2px;
+}
+
+.manual-step-item:last-of-type {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.manual-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+
+.manual-step-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--amber-soft);
+  border: 1px solid #ecc992;
+  color: var(--amber-hover);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.manual-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.72;
+}
+
+.manual-list li {
+  margin-bottom: 6px;
+}
+
+.manual-list li:last-child {
+  margin-bottom: 0;
+}
+
+.manual-shot-card {
+  margin: 0;
+  padding: 8px;
+  border-radius: 16px;
+  border: 2px solid #d7cfc0;
+  background: #f6f3ec;
+  box-shadow: 0 4px 14px rgba(33, 52, 46, 0.08);
+  text-align: center;
+  cursor: zoom-in;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.manual-shot-card:hover {
+  border-color: var(--primary);
+}
+
+.manual-shot-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid #e5dfd3;
+  background: #fff;
+}
+
+.manual-shot-card figcaption {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.manual-tips-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.manual-tip-box {
+  padding: 13px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #d7e5df;
+  background: #f5faf8;
+}
+
+.manual-tip-box strong {
+  display: block;
+  font-size: 14.5px;
+  color: var(--primary);
+  margin-bottom: 5px;
+}
+
+.manual-tip-box p {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.lightbox-card {
+  width: min(440px, 100%);
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+
+.lightbox-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.lightbox-body {
+  padding: 10px;
+  background: #f2efe8;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+}
+
+.lightbox-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
 /* ==================== Modal ==================== */
 .modal-backdrop {
   position: fixed;
@@ -2421,6 +2623,20 @@ input[type='date'].text-input {
 
   .export-item-card .btn {
     flex-shrink: 0;
+  }
+
+  .manual-step-item {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .manual-shot-card {
+    max-width: 300px;
+    margin: 0 auto;
+  }
+
+  .manual-tips-grid {
+    grid-template-columns: 1fr;
   }
 
   .query-btn-col .btn {

@@ -340,7 +340,12 @@
 
     toastContainer: $('toastContainer'),
     loadingOverlay: $('loadingOverlay'),
-    loadingText: $('loadingText')
+    loadingText: $('loadingText'),
+
+    manualLightboxModal: $('manualLightboxModal'),
+    manualLightboxCaption: $('manualLightboxCaption'),
+    manualLightboxImg: $('manualLightboxImg'),
+    closeManualLightboxBtn: $('closeManualLightboxBtn')
   };
 
   // ==================== 工具函式 ====================
@@ -886,7 +891,8 @@
     report: '📝 入寺/用餐回報',
     tea: '🍵 茶水點心',
     vehicle: '🚗 車輛進出',
-    query: '📊 餐點查詢與統計'
+    query: '📊 餐點查詢與統計',
+    manual: '📖 系統手冊'
   };
 
   function switchTab(tabName, opts = {}) {
@@ -3439,7 +3445,39 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
     document.querySelectorAll('[data-jump-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => switchTab(btn.dataset.jumpTab));
+      btn.addEventListener('click', () => {
+        switchTab(btn.dataset.jumpTab);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    });
+
+    // 系統手冊：快速目錄跳轉與圖片點擊放大檢視
+    document.querySelectorAll('[data-manual-scroll]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = $(btn.dataset.manualScroll);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+
+    const closeManualLightbox = () => {
+      els.manualLightboxModal.classList.add('hidden');
+      document.body.style.overflow = '';
+    };
+    document.querySelectorAll('.manual-shot-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        const img = card.querySelector('img');
+        const cap = card.querySelector('figcaption');
+        if (!img) return;
+        els.manualLightboxImg.src = img.src;
+        els.manualLightboxImg.alt = img.alt || '操作畫面放大檢視';
+        els.manualLightboxCaption.textContent = cap ? cap.textContent.replace(/（點圖放大）$/, '') : '操作畫面檢視';
+        els.manualLightboxModal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+      });
+    });
+    els.closeManualLightboxBtn.addEventListener('click', closeManualLightbox);
+    els.manualLightboxModal.addEventListener('click', (e) => {
+      if (e.target === els.manualLightboxModal) closeManualLightbox();
     });
 
     // 返回查詢列表

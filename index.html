@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.6" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.7" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.6" defer></script>
-  <script src="js/parser.js?v=20261225.6" defer></script>
-  <script src="js/api.js?v=20261225.6" defer></script>
-  <script src="js/excel-export.js?v=20261225.6" defer></script>
-  <script src="js/app.js?v=20261225.6" defer></script>
+  <script src="js/config.js?v=20261225.7" defer></script>
+  <script src="js/parser.js?v=20261225.7" defer></script>
+  <script src="js/api.js?v=20261225.7" defer></script>
+  <script src="js/excel-export.js?v=20261225.7" defer></script>
+  <script src="js/app.js?v=20261225.7" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -54,6 +54,7 @@
           <button type="button" class="nav-tab" data-tab="tea">🍵 茶水點心</button>
           <button type="button" class="nav-tab nav-tab-soon" data-tab="vehicle">🚗 車輛進出 <span class="soon-tag">預留</span></button>
           <button type="button" class="nav-tab" data-tab="query">📊 餐點查詢與統計</button>
+          <button type="button" class="nav-tab" data-tab="manual">📖 系統手冊</button>
         </div>
       </nav>
     </header>
@@ -70,6 +71,7 @@
           <button type="button" class="mobile-nav-item" data-tab="tea">🍵 茶水點心</button>
           <button type="button" class="mobile-nav-item" data-tab="vehicle">🚗 車輛進出 <span class="soon-tag">預留</span></button>
           <button type="button" class="mobile-nav-item" data-tab="query">📊 餐點查詢與統計</button>
+          <button type="button" class="mobile-nav-item" data-tab="manual">📖 系統手冊</button>
         </div>
       </div>
     </div>
@@ -861,11 +863,320 @@
           </div>
         </div>
       </section>
+
+      <!-- ==================== Tab 5: 系統操作手冊（手機介面圖解版） ==================== -->
+      <section class="tab-panel" id="tab-manual">
+        <div class="card manual-hero-card">
+          <div class="card-header">
+            <h2>📖 系統操作手冊（手機介面圖解）</h2>
+            <span class="card-hint">以手機畫面一步步帶您完成填報、茶水點心申請與查詢匯出；點擊任一圖片可放大檢視</span>
+          </div>
+          <div class="manual-toc" aria-label="手冊快速目錄">
+            <button type="button" class="chip-mini manual-toc-btn" data-manual-scroll="manual-sec-menu">📱 選單切換</button>
+            <button type="button" class="chip-mini manual-toc-btn" data-manual-scroll="manual-sec-report">📝 入寺/用餐回報</button>
+            <button type="button" class="chip-mini manual-toc-btn" data-manual-scroll="manual-sec-tea">🍵 茶水點心</button>
+            <button type="button" class="chip-mini manual-toc-btn" data-manual-scroll="manual-sec-query">📊 餐點查詢與統計</button>
+            <button type="button" class="chip-mini manual-toc-btn" data-manual-scroll="manual-sec-tips">🛡️ 防呆與規則</button>
+          </div>
+        </div>
+
+        <!-- 章節 0：手機功能選單切換 -->
+        <div class="card manual-section" id="manual-sec-menu">
+          <div class="manual-sec-head">
+            <span class="manual-sec-tag">快速認識</span>
+            <h3>📱 手機版如何切換各功能頁面</h3>
+          </div>
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">導覽</span>
+                點選右上角「☰」展開功能選單
+              </div>
+              <ul class="manual-list">
+                <li>在手機畫面上，所有主要功能都收合在右上角 <strong>「☰」</strong> 按鈕內，避免頂部擁擠。</li>
+                <li>點開後可一鍵切換：<strong>入寺/用餐回報</strong>、<strong>茶水點心</strong>、<strong>餐點查詢與統計</strong> 與 <strong>系統手冊</strong>。</li>
+                <li>標題下方會即時顯示台灣時間與「今日 07:00 是否已鎖定」狀態。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/01-mobile-menu.png?v=20261225.7"
+                alt="手機版右上角功能選單展開畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>點右上角 ☰ 即可切換各分頁（點圖放大）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <!-- 章節 1：入寺/用餐回報 -->
+        <div class="card manual-section" id="manual-sec-report">
+          <div class="manual-sec-head">
+            <span class="manual-sec-tag">功能一</span>
+            <h3>📝 入寺／用餐回報（四步驟輕鬆完成）</h3>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 1-1</span>
+                填寫基本資料（申請人、組別、日期、身份）
+              </div>
+              <ul class="manual-list">
+                <li>點選<strong>申請人（護淨）</strong>會由底部滑出大字清單方便挑選，也可直接輸入非清單人員；系統會記住您上次使用的申請人。</li>
+                <li>選完申請人後，<strong>組別／單位</strong>會自動篩選出該護淨負責的組別（亦可自行輸入其他單位）。</li>
+                <li><strong>日期</strong>提供「今天／明天／+1天」快捷鍵；<strong>身份</strong>已貼心預設為「義工」。</li>
+                <li>選妥申請人、組別與日期後，若當日已有回報，系統會自動顯示「最後異動時間」並帶入原資料。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/02-report-step1-basic.png?v=20261225.7"
+                alt="步驟 1 基本資料填寫畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>步驟 1：基本資料與日期快捷鍵（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 1-2</span>
+                貼上 LINE 名單或團體人數（自動辨識）
+              </div>
+              <ul class="manual-list">
+                <li>直接把 LINE 接龍名單貼進<strong>「用餐姓名」</strong>即可，支援 <code>1.王小明 2.陳小福</code>、<code>小明；小福</code> 等各種格式。</li>
+                <li>支援團體簡寫：輸入 <strong><code>泥作2人</code></strong> 會自動展開為 <code>泥作1、泥作2</code> 並即時計算總人數。</li>
+                <li>若全組只入寺<strong>不用餐</strong>，只要填寫「不用餐姓名」，按下一步會<strong>自動略過用餐填寫</strong>直接進入茶水點心。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/03-report-step1-names.png?v=20261225.7"
+                alt="步驟 1 貼上人員名單即時辨識人數畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>貼上名單後自動辨識人數與姓名標籤（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 2-1</span>
+                選擇餐別、餐量規格與送餐地點
+              </div>
+              <ul class="manual-list">
+                <li>系統已預設最常用的 <strong>午齋</strong>、<strong>餐量 1</strong>、<strong>義工教室</strong>，多數情況可直接往後按「下一步」。</li>
+                <li>餐量提供純數字 <code>0.5 / 0.7 / 1 / 1.5 / 2</code> 及「其他」自訂數字；用餐需求可複選，餐具與備註可依需求補充。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/04-report-step2-normal.png?v=20261225.7"
+                alt="步驟 2 餐別、餐量與送餐地點設定畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>步驟 2 預設狀態：簡潔直覺、免重複點選（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 2-2</span>
+                同餐有不同份量？點開「混搭分配」一次填完！
+              </div>
+              <ul class="manual-list">
+                <li>偶爾遇到同組同一餐有不同餐量（例如 <code>0.5×1、1×2、2×1</code>），點選右上角 <strong>「🔀 同餐有不同份量？」</strong> 即可展開分配面板。</li>
+                <li>面板會即時核對人數（達標顯示綠色 <code>✅ 已完整分配</code>），也可善用 <strong>「✨ 剩餘全給 1」</strong> 快速補齊。</li>
+                <li>送餐地點、餐具與備註（如 <code>16:20大寮自取</code>）<strong>只需填寫一次</strong>，存檔時系統自動拆筆寫入並共用備註，不怕漏填！</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/05-report-step2-mixed.png?v=20261225.7"
+                alt="步驟 2 同餐混搭不同份量面板畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>展開混搭分配，系統即時核對總人數（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 3</span>
+                茶水與點心需求（選填，可略過）
+              </div>
+              <ul class="manual-list">
+                <li>本步驟為<strong>選填</strong>；若不需要茶水或點心，直接點下方「下一步」即可。</li>
+                <li>有需求時，先選<strong>領取時間（早齋後／午齋後）</strong>，點選飲料種類（除「當日茶水」外可複選），並分別設定<strong>冷(冰)／常溫／熱</strong>與數量（單位：B），下方亦可選點心份數。</li>
+                <li>儲存後系統會自動同步寫入後台「茶水申請」，不需重複填報。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/06-report-step3-tea.png?v=20261225.7"
+                alt="步驟 3 茶水點心填寫畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>步驟 3：可複選飲料並各自指定溫度與數量（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">步驟 4</span>
+                核對名單、送出儲存與「同組續報下一餐」
+              </div>
+              <ul class="manual-list">
+                <li>逐筆檢查用餐與不用餐名單，可直接修改錯字、新增人員、點「改不用餐」或刪除；有重複姓名會主動提示。</li>
+                <li>核對下方回報摘要無誤後，點選 <strong>「✅ 確認無誤，儲存至後台」</strong>。</li>
+                <li><strong>一次報多餐小撇步</strong>：存檔成功彈窗會提供 <strong>「➕ 同組續報下一餐」</strong>，點一下就會保留組別與名單，並自動預切換為下一餐（<code>早齋 → 午齋 → 藥石 → 隔天早齋</code>），省去重貼名單！</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/07-report-step4-confirm.png?v=20261225.7"
+                alt="步驟 4 確認名單與摘要畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>步驟 4：可微調名單並確認摘要後送出（點圖放大）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <!-- 章節 2：茶水點心獨立申請 -->
+        <div class="card manual-section" id="manual-sec-tea">
+          <div class="manual-sec-head">
+            <span class="manual-sec-tag">功能二</span>
+            <h3>🍵 茶水點心（免填名單獨立申請）</h3>
+          </div>
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">獨立申請</span>
+                不報餐也能快速申請茶水或點心
+              </div>
+              <ul class="manual-list">
+                <li>若當天不需填寫入寺人員名單與餐點，只需由右上角選單切至 <strong>「🍵 茶水點心」</strong>。</li>
+                <li>填妥<strong>申請人、單位、日期</strong>與<strong>領取時間（早齋後／午齋後）</strong>，點選飲料（設定冷／常溫／熱與 B 數）或點心份數後，按「✅ 儲存茶水點心申請」即完成。</li>
+                <li>存檔後會清空欄位並保留申請人，方便連續替多個單位填報。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/08-tea-standalone.png?v=20261225.7"
+                alt="茶水點心獨立申請頁面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>獨立茶水點心申請頁：支援溫度、B 數與點心份數（點圖放大）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <!-- 章節 3：餐點查詢與統計 -->
+        <div class="card manual-section" id="manual-sec-query">
+          <div class="manual-sec-head">
+            <span class="manual-sec-tag">功能三</span>
+            <h3>📊 餐點查詢與統計（含三合一 Excel 報表匯出）</h3>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">查詢統計</span>
+                日期區間篩選、統計看板與快速編輯
+              </div>
+              <ul class="manual-list">
+                <li>點選<strong>「日期區間」</strong>可在單一月曆內挑選開始與結束日期（亦提供今天／明天／本週／近 7 天／本月快捷鈕），可搭配餐別與關鍵字查詢。</li>
+                <li>系統即時統計<strong>總用餐份數、用餐筆數、不用餐人數、茶水點心合計</strong>四大卡片。</li>
+                <li>明細表將<strong>「操作」欄放在最左側</strong>，手機免左右滑動即可直接點<strong>「編輯」</strong>（開放日期）或<strong>「檢視」</strong>（已鎖定日期以唯讀視窗開啟）。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/09-query-stats.png?v=20261225.7"
+                alt="餐點查詢與統計頁面畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>統計卡片與最左側操作按鈕，手機好檢視（點圖放大）</figcaption>
+            </figure>
+          </div>
+
+          <div class="manual-step-item">
+            <div class="manual-step-text">
+              <div class="manual-step-title">
+                <span class="manual-step-badge">匯出報表</span>
+                一鍵產出 3 份日常管理 Excel
+              </div>
+              <ul class="manual-list">
+                <li>點擊橘色 <strong>「📥 匯出此日 Excel」</strong> 開啟報表中心，選妥日期與餐別後可個別下載或一鍵全部匯出：</li>
+                <li><strong>1. 餐點登記及配送明細表</strong>：含公式、自動合併同組混搭份量與備註。</li>
+                <li><strong>2. 飲料與點心訂購登記表</strong>：依早齋後／午齋後與冷、常溫、熱自動彙整。</li>
+                <li><strong>3. 取餐登記表（實名制簽到表）</strong>：依送餐地點分頁排版，可直接列印供現場打勾取餐。</li>
+              </ul>
+            </div>
+            <figure class="manual-shot-card">
+              <img
+                src="images/manual/10-export-modal.png?v=20261225.7"
+                alt="匯出當日管理報表三合一彈窗畫面"
+                class="manual-shot-img"
+                loading="lazy"
+              />
+              <figcaption>三合一報表中心，支援單獨下載或一鍵匯出（點圖放大）</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <!-- 章節 4：常見防呆與系統規則 -->
+        <div class="card manual-section" id="manual-sec-tips">
+          <div class="manual-sec-head">
+            <span class="manual-sec-tag">貼心提醒</span>
+            <h3>🛡️ 系統重要規則與防呆機制</h3>
+          </div>
+          <div class="manual-tips-grid">
+            <div class="manual-tip-box">
+              <strong>⏰ 每日早上 07:00 截止鎖定</strong>
+              <p>過去日期及當日台灣時間早上 07:00 起鎖定新增、修改與刪除（僅供檢視）。若需預填隔天餐點，可直接點鎖定提示上的「切至明天新增資料」。</p>
+            </div>
+            <div class="manual-tip-box">
+              <strong>🔁 重複餐別防呆把關</strong>
+              <p>同日同組新增或續報時，若選到已回報過的餐別，步驟 2 會亮出黃色提醒，步驟 4 儲存前也會再跳出確認視窗，避免手滑重複報兩次。</p>
+            </div>
+            <div class="manual-tip-box">
+              <strong>🧮 混搭餐量人數防呆</strong>
+              <p>開啟「同餐混搭不同份量」時，分配總人數必須剛好等於用餐人數；若在步驟 4 臨時增刪名單造成人數不符，系統會鎖住儲存並引導回步驟 2 調整。</p>
+            </div>
+            <div class="manual-tip-box">
+              <strong>🔄 新版本更新自動保留草稿</strong>
+              <p>系統更新時若您畫面停留在舊版，送出或查詢會提示更新；點「立即更新」會自動暫存您填寫到一半的資料（2 分鐘內有效），重整後自動還原免重填。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-bar manual-bottom-bar">
+          <button type="button" class="btn btn-outline" data-jump-tab="tea">🍵 前往茶水點心申請</button>
+          <button type="button" class="btn btn-primary btn-lg" data-jump-tab="report">📝 立即前往入寺／用餐回報 →</button>
+        </div>
+      </section>
     </main>
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.6</span>
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.7</span>
     </footer>
   </div>
 
@@ -1011,6 +1322,19 @@
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" id="cancelExportModalBtn">關閉</button>
         <button type="button" class="btn btn-amber" id="confirmExportAllBtn">📥 下載全部</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手冊圖片點擊放大檢視彈窗 -->
+  <div class="modal-backdrop hidden" id="manualLightboxModal" role="dialog" aria-modal="true" aria-label="放大檢視操作畫面">
+    <div class="lightbox-card">
+      <div class="lightbox-head">
+        <span id="manualLightboxCaption">操作畫面檢視</span>
+        <button type="button" class="modal-close" id="closeManualLightboxBtn" aria-label="關閉放大檢視">✕</button>
+      </div>
+      <div class="lightbox-body">
+        <img id="manualLightboxImg" src="" alt="操作畫面放大檢視" />
       </div>
     </div>
   </div>
