@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.7" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.8" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.7" defer></script>
-  <script src="js/parser.js?v=20261225.7" defer></script>
-  <script src="js/api.js?v=20261225.7" defer></script>
-  <script src="js/excel-export.js?v=20261225.7" defer></script>
-  <script src="js/app.js?v=20261225.7" defer></script>
+  <script src="js/config.js?v=20261225.8" defer></script>
+  <script src="js/parser.js?v=20261225.8" defer></script>
+  <script src="js/api.js?v=20261225.8" defer></script>
+  <script src="js/excel-export.js?v=20261225.8" defer></script>
+  <script src="js/app.js?v=20261225.8" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -324,12 +324,12 @@
                 <div class="other-input-wrap hidden" id="portionOtherWrap">
                   <label class="other-label required" for="inputPortionOther">請填寫其他餐量數字</label>
                   <input
-                    type="number"
+                    type="text"
+                    inputmode="decimal"
                     id="inputPortionOther"
                     class="text-input"
-                    step="0.1"
-                    min="0.1"
-                    placeholder="例如：0.8、2.5、3（必填數字）"
+                    placeholder="例如：0.8、2.5、3.5（必填數字）"
+                    autocomplete="off"
                   />
                 </div>
               </div>
@@ -348,12 +348,12 @@
                   <div class="mixed-custom-label">
                     <span>其他餐量</span>
                     <input
-                      type="number"
+                      type="text"
+                      inputmode="decimal"
                       id="mixedCustomPortionVal"
                       class="text-input mixed-custom-spec"
-                      step="0.1"
-                      min="0.1"
-                      placeholder="如 0.8"
+                      placeholder="如 2.5"
+                      autocomplete="off"
                       aria-label="其他自訂餐量規格"
                     />
                   </div>
@@ -1176,7 +1176,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.7</span>
+      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.25.8</span>
     </footer>
   </div>
 
@@ -1201,7 +1201,7 @@
     </div>
   </div>
 
-  <!-- 系統版本過舊強制更新提示視窗（支援 2 分鐘一次性草稿暫存與重整還原） -->
+  <!-- 過舊強制更新提示視窗（支援 2 分鐘一次性草稿暫存與重整還原） -->
   <div class="modal-backdrop hidden" id="versionUpdateModal" role="dialog" aria-modal="true" aria-labelledby="versionUpdateTitle">
     <div class="modal-card modal-sm">
       <div class="modal-head">

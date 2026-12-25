@@ -2639,6 +2639,46 @@ input[type='date'].text-input {
     grid-template-columns: 1fr;
   }
 
+  /* 手機窄螢幕／大字體下確保混搭餐量步進器完整顯示，右側「＋」絕不被裁切 */
+  .mixed-portion-panel {
+    padding: 10px;
+  }
+
+  .mixed-portion-rows {
+    grid-template-columns: 1fr;
+  }
+
+  .mixed-portion-row {
+    padding: 7px 9px;
+    gap: 6px;
+  }
+
+  .mixed-portion-spec {
+    font-size: 14px;
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  .mixed-portion-row .qty-stepper,
+  .mixed-custom-row .qty-stepper {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  .mixed-portion-row .qty-btn,
+  .mixed-custom-row .qty-btn {
+    width: 34px;
+    height: 36px;
+    font-size: 17px;
+  }
+
+  .mixed-portion-row .qty-input,
+  .mixed-custom-row .qty-input {
+    width: 46px;
+    height: 36px;
+    padding: 0 2px;
+  }
+
   .query-btn-col .btn {
     flex: 1;
   }

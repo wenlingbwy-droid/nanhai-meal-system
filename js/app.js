@@ -95,6 +95,19 @@
   let teaLookupTimer = null;
   let activeSheetConfig = null;
   let cloudModalShownForCurrentOutage = false;
+  let exportPreviewSeq = 0;
+
+  /**
+   * 清理手機小數點數字輸入（支援全形小數點／逗號自動轉半形，保留輸入中的尾端小數點如 "3."）
+   */
+  function normalizeDecimalInputString(raw) {
+    const converted = String(raw || '')
+      .replace(/[。．,，]/g, '.')
+      .replace(/[^\d.]/g, '');
+    const firstDot = converted.indexOf('.');
+    if (firstDot === -1) return converted;
+    return converted.slice(0, firstDot + 1) + converted.slice(firstDot + 1).replace(/\./g, '');
+  }
 
   // ==================== DOM 參照 ====================
   const $ = (id) => document.getElementById(id);
@@ -1275,6 +1288,7 @@
 
       const qtyInput = document.createElement('input');
       qtyInput.type = 'number';
+      qtyInput.inputMode = 'decimal';
       qtyInput.className = 'qty-input';
       qtyInput.step = '0.5';
       qtyInput.min = '0.5';
@@ -1486,20 +1500,9 @@
     return { entries, totalAllocated, hasInvalidCustomSpec };
   }
 
-  function renderMixedPortionSection() {
-    const isEditingSingle = Boolean(state.editingRecordId && !state.forceNewBatch);
-    if (isEditingSingle && state.mixedPortionMode) {
-      resetMixedPortions();
-    }
-
-    const mealCount = parser.parseNames(els.inputMealNames.value).length;
-    els.btnToggleMixedPortion.classList.toggle('active', state.mixedPortionMode);
-    els.btnToggleMixedPortion.textContent = state.mixedPortionMode ? '↩ 切回單一餐量' : '🔀 同餐有不同份量？';
-    els.singlePortionWrap.classList.toggle('hidden', state.mixedPortionMode);
-    els.mixedPortionPanel.classList.toggle('hidden', !state.mixedPortionMode);
-
+  function updateMixedStatusBar() {
     if (!state.mixedPortionMode) return;
-
+    const mealCount = parser.parseNames(els.inputMealNames.value).length;
     const { totalAllocated, hasInvalidCustomSpec } = getMixedPortionEntries();
     const diff = mealCount - totalAllocated;
 
@@ -1517,6 +1520,22 @@
       els.mixedStatusBar.classList.add('status-over');
       els.mixedStatusText.textContent = `⚠️ 超出人數！本次用餐 ${mealCount} 人，已分配 ${totalAllocated} 人（多了 ${Math.abs(diff)} 人）`;
     }
+  }
+
+  function renderMixedPortionSection() {
+    const isEditingSingle = Boolean(state.editingRecordId && !state.forceNewBatch);
+    if (isEditingSingle && state.mixedPortionMode) {
+      resetMixedPortions();
+    }
+
+    els.btnToggleMixedPortion.classList.toggle('active', state.mixedPortionMode);
+    els.btnToggleMixedPortion.textContent = state.mixedPortionMode ? '↩ 切回單一餐量' : '🔀 同餐有不同份量？';
+    els.singlePortionWrap.classList.toggle('hidden', state.mixedPortionMode);
+    els.mixedPortionPanel.classList.toggle('hidden', !state.mixedPortionMode);
+
+    if (!state.mixedPortionMode) return;
+
+    updateMixedStatusBar();
 
     const stdKeys = getStandardNumericPortions();
     els.mixedPortionRows.innerHTML = '';
@@ -1544,6 +1563,7 @@
 
       const qtyInput = document.createElement('input');
       qtyInput.type = 'number';
+      qtyInput.inputMode = 'numeric';
       qtyInput.className = 'qty-input';
       qtyInput.min = '0';
       qtyInput.step = '1';
@@ -1573,7 +1593,10 @@
       els.mixedPortionRows.appendChild(row);
     });
 
-    els.mixedCustomPortionVal.value = state.mixedCustomPortion.spec || '';
+    // 防呆：正在輸入小數點（如 "3."）時絕不覆寫輸入框游標位置
+    if (document.activeElement !== els.mixedCustomPortionVal) {
+      els.mixedCustomPortionVal.value = state.mixedCustomPortion.spec || '';
+    }
     els.mixedCustomPortionQty.value = String(state.mixedCustomPortion.qty || 0);
   }
 
@@ -3136,6 +3159,20 @@
   }
 
   // ==================== 匯出此日 Excel 報表中心（三合一） ====================
+  function setExportButtonsBusy(busy, dateSlash = '') {
+    const mmdd = dateSlash ? dateSlash.slice(5) : '';
+    [els.btnExportMealOnly, els.btnExportTeaOnly, els.btnExportRosterOnly, els.confirmExportAllBtn].forEach((btn) => {
+      if (btn) btn.disabled = busy;
+    });
+    if (els.confirmExportAllBtn) {
+      els.confirmExportAllBtn.textContent = busy
+        ? `⏳ 讀取 ${mmdd || '當日'} 資料中...`
+        : mmdd
+          ? `📥 下載 ${mmdd} 全部`
+          : '📥 下載全部';
+    }
+  }
+
   async function openExportModal(presetDashDate, presetMealType) {
     const defaultDate =
       presetDashDate ||
@@ -3153,7 +3190,13 @@
   async function refreshExportPreview() {
     const d = els.exportDate.value;
     const mt = els.exportMealType.value;
-    if (!d) return;
+    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+
+    const targetSlash = cfg.toSlashDate(d);
+    const seq = ++exportPreviewSeq;
+    // 防呆：切換日期讀取期間先清空舊快取並鎖住下載按鈕，避免手快下載到舊日期檔名與資料
+    state.exportCache.dateSlash = '';
+    setExportButtonsBusy(true, targetSlash);
 
     els.exportMealPreview.textContent = '統計讀取中...';
     els.exportTeaPreview.textContent = '統計讀取中...';
@@ -3164,11 +3207,14 @@
         api.queryRecords(d, d, mt),
         api.queryTeaRecords(d, d)
       ]);
+      // 若使用者已切到更新的日期，捨棄過期回應
+      if (seq !== exportPreviewSeq) return;
+
       const mealRecords = (mealRes.records || []).filter((r) => Number(r.mealCount || 0) > 0);
       const teaRecords = teaRes.records || [];
 
       state.exportCache = {
-        dateSlash: cfg.toSlashDate(d),
+        dateSlash: targetSlash,
         mealType: mt,
         mealRecords,
         teaRecords
@@ -3190,14 +3236,40 @@
         mealRecords.length > 0
           ? `涵蓋 ${locs.length} 個地點（${locs.join('、')}），共 ${totalMeals} 人`
           : '尚無用餐名單（可匯出空白範本）';
+
+      setExportButtonsBusy(false, targetSlash);
     } catch (err) {
+      if (seq !== exportPreviewSeq) return;
       els.exportMealPreview.textContent = `讀取失敗：${err.message}`;
+      setExportButtonsBusy(false, '');
     }
   }
 
+  /**
+   * 匯出前強制核對畫面目前的匯出日期與餐別，確保檔名與內容 100% 對應使用者選擇的用餐日期
+   */
+  async function ensureFreshExportCache() {
+    const selectedDash = els.exportDate.value;
+    const selectedMealType = els.exportMealType.value;
+    if (!selectedDash) {
+      showToast('請先選擇匯出日期', 'warn');
+      return null;
+    }
+    const expectedSlash = cfg.toSlashDate(selectedDash);
+    if (state.exportCache.dateSlash !== expectedSlash || state.exportCache.mealType !== selectedMealType) {
+      await refreshExportPreview();
+    }
+    if (state.exportCache.dateSlash !== expectedSlash) {
+      showToast('資料尚未載入完成，請稍候再試', 'warn');
+      return null;
+    }
+    return state.exportCache;
+  }
+
   async function runSingleExport(kind) {
-    const { dateSlash, mealType, mealRecords, teaRecords } = state.exportCache;
-    if (!dateSlash) return showToast('請先選擇匯出日期', 'warn');
+    const cache = await ensureFreshExportCache();
+    if (!cache) return;
+    const { dateSlash, mealType, mealRecords, teaRecords } = cache;
 
     setLoading(true, '正在產生 Excel 報表...');
     try {
@@ -3222,8 +3294,9 @@
   }
 
   async function runExportAllThree() {
-    const { dateSlash, mealType, mealRecords, teaRecords } = state.exportCache;
-    if (!dateSlash) return showToast('請先選擇匯出日期', 'warn');
+    const cache = await ensureFreshExportCache();
+    if (!cache) return;
+    const { dateSlash, mealType, mealRecords, teaRecords } = cache;
 
     setLoading(true, '正在一次產出 3 份 Excel 報表...');
     try {
@@ -3237,7 +3310,7 @@
       await new Promise((r) => setTimeout(r, 350));
       await window.MealExcelExporter.downloadPickupRosterExcel({ dateStr: dateSlash, mealType, records: mealRecords });
       closeExportModal();
-      showToast('已成功匯出 3 份報表（配送明細、飲料點心、取餐登記表）！', 'success');
+      showToast(`已成功匯出 ${dateSlash.slice(5)} 全部 3 份報表！`, 'success');
     } catch (err) {
       showToast(`匯出失敗：${err.message}`, 'error');
     } finally {
@@ -3408,9 +3481,20 @@
       state.mixedCustomPortion = { spec: '', qty: 0 };
       renderMixedPortionSection();
     });
+    els.inputPortionOther.addEventListener('input', () => {
+      const clean = normalizeDecimalInputString(els.inputPortionOther.value);
+      if (clean !== els.inputPortionOther.value) {
+        els.inputPortionOther.value = clean;
+      }
+    });
     els.mixedCustomPortionVal.addEventListener('input', () => {
-      state.mixedCustomPortion.spec = els.mixedCustomPortionVal.value.trim();
-      renderMixedPortionSection();
+      const clean = normalizeDecimalInputString(els.mixedCustomPortionVal.value);
+      if (clean !== els.mixedCustomPortionVal.value) {
+        els.mixedCustomPortionVal.value = clean;
+      }
+      state.mixedCustomPortion.spec = clean;
+      // 僅更新頂部核對狀態列，不重建 DOM、不覆寫輸入框游標位置，確保手機可流暢輸入 2.5 / 3.5
+      updateMixedStatusBar();
     });
     els.btnMixedCustomMinus.addEventListener('click', () => {
       if (state.isLocked) return;
@@ -3773,6 +3857,7 @@
       if (e.target === els.exportModal) closeExportModal();
     });
     els.exportDate.addEventListener('change', refreshExportPreview);
+    els.exportDate.addEventListener('input', refreshExportPreview);
     els.exportMealType.addEventListener('change', refreshExportPreview);
     els.btnExportMealOnly.addEventListener('click', () => runSingleExport('meal'));
     els.btnExportTeaOnly.addEventListener('click', () => runSingleExport('tea'));
