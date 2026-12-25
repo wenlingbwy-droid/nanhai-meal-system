@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.3" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.4" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.3" defer></script>
-  <script src="js/parser.js?v=20261225.3" defer></script>
-  <script src="js/api.js?v=20261225.3" defer></script>
-  <script src="js/excel-export.js?v=20261225.3" defer></script>
-  <script src="js/app.js?v=20261225.3" defer></script>
+  <script src="js/config.js?v=20261225.4" defer></script>
+  <script src="js/parser.js?v=20261225.4" defer></script>
+  <script src="js/api.js?v=20261225.4" defer></script>
+  <script src="js/excel-export.js?v=20261225.4" defer></script>
+  <script src="js/app.js?v=20261225.4" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -281,9 +281,9 @@
               <span class="card-hint" id="step2MealCountHint">本次用餐人數：0 人</span>
             </div>
 
-            <!-- 餐別 (單選 button，不預設) -->
+            <!-- 餐別 (單選 button，預設 午齋) -->
             <div class="field-group">
-              <label class="field-label required">餐別（單選，請點選）</label>
+              <label class="field-label required">餐別（單選，預設午齋）</label>
               <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
             </div>
 
@@ -587,7 +587,7 @@
         <div class="card" id="teaFormCard">
           <div class="card-header">
             <h2>飲料、溫度、領取時間與點心</h2>
-            <span class="card-hint">對應《飲料與點心訂購登記表》欄位：特調、白開水、無糖、無咖啡因、運動飲料、冰飲</span>
+            <span class="card-hint">飲料項目同步後台「清單」，可複選並分別指定冷／常溫／熱與數量（單位：B）</span>
           </div>
 
           <!-- 領取時間 -->
@@ -792,7 +792,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.3</span>
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.4</span>
     </footer>
   </div>
 

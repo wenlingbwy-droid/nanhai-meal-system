@@ -873,16 +873,21 @@ input[type='date'].text-input {
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.choice-btn:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-  color: var(--primary);
+@media (hover: hover) and (pointer: fine) {
+  .choice-btn:not(.active):not(:disabled):hover {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
 }
 
-.choice-btn.active {
+.choice-btn.active,
+.choice-btn.active:hover,
+.choice-btn.active:focus {
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
@@ -1334,7 +1339,8 @@ input[type='date'].text-input {
   text-align: left;
 }
 
-.record-pill.active {
+.record-pill.active,
+.record-pill.active:hover {
   border-color: var(--primary);
   background: var(--primary);
   color: #fff;

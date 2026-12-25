@@ -29,7 +29,7 @@
     editingUpdatedAt: '',
     forceNewBatch: false,
 
-    selectedMealType: '',
+    selectedMealType: '午齋',
     selectedPortion: '1',
     selectedLocation: '義工教室',
     selectedNeeds: new Set(),
@@ -1608,9 +1608,9 @@
 
     els.inputMealNames.value = '';
     els.inputNoMealNames.value = '';
-    els.inputIdentity.value = '';
+    els.inputIdentity.value = '義工';
     els.inputIdentityOther.value = '';
-    state.selectedMealType = '';
+    state.selectedMealType = '午齋';
     state.selectedPortion = '1';
     els.inputPortionOther.value = '';
     state.selectedLocation = '義工教室';
@@ -2000,6 +2000,10 @@
 
       // 儲存成功後清空回報欄位（僅保留申請人與日期），返回步驟 1 並跳出成功視窗
       resetMealFormKeepApplicant(true);
+      if (state.queryContext.active) {
+        state.queryContext.label = '已完成更新，可直接填寫下一筆或點左側返回查詢列表';
+        updateBackToQueryBar();
+      }
       goToStep(1);
 
       const metaLines = [
@@ -2657,7 +2661,11 @@
       if (kind === 'meal') {
         filename = await window.MealExcelExporter.downloadDailyMealExcel({ dateStr: dateSlash, mealType, records: mealRecords });
       } else if (kind === 'tea') {
-        filename = await window.MealExcelExporter.downloadTeaSnackExcel({ dateStr: dateSlash, teaRecords });
+        filename = await window.MealExcelExporter.downloadTeaSnackExcel({
+          dateStr: dateSlash,
+          teaRecords,
+          drinkColumns: state.lists['飲料需求'] || []
+        });
       } else if (kind === 'roster') {
         filename = await window.MealExcelExporter.downloadPickupRosterExcel({ dateStr: dateSlash, mealType, records: mealRecords });
       }
@@ -2677,7 +2685,11 @@
     try {
       await window.MealExcelExporter.downloadDailyMealExcel({ dateStr: dateSlash, mealType, records: mealRecords });
       await new Promise((r) => setTimeout(r, 350));
-      await window.MealExcelExporter.downloadTeaSnackExcel({ dateStr: dateSlash, teaRecords });
+      await window.MealExcelExporter.downloadTeaSnackExcel({
+        dateStr: dateSlash,
+        teaRecords,
+        drinkColumns: state.lists['飲料需求'] || []
+      });
       await new Promise((r) => setTimeout(r, 350));
       await window.MealExcelExporter.downloadPickupRosterExcel({ dateStr: dateSlash, mealType, records: mealRecords });
       closeExportModal();
@@ -3147,6 +3159,7 @@
     const defaultDate = cfg.getDefaultEditableDashDate();
     els.inputDate.value = defaultDate;
     els.teaDate.value = defaultDate;
+    els.inputIdentity.value = '義工';
 
     const todayDash = cfg.getTaipeiNowParts().dateDash;
     setQueryDateRange(todayDash, todayDash);
