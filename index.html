@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.2" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.3" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.2" defer></script>
-  <script src="js/parser.js?v=20261225.2" defer></script>
-  <script src="js/api.js?v=20261225.2" defer></script>
-  <script src="js/excel-export.js?v=20261225.2" defer></script>
-  <script src="js/app.js?v=20261225.2" defer></script>
+  <script src="js/config.js?v=20261225.3" defer></script>
+  <script src="js/parser.js?v=20261225.3" defer></script>
+  <script src="js/api.js?v=20261225.3" defer></script>
+  <script src="js/excel-export.js?v=20261225.3" defer></script>
+  <script src="js/app.js?v=20261225.3" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -792,7 +792,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.2</span>
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.3</span>
     </footer>
   </div>
 
@@ -814,6 +814,25 @@
         />
       </div>
       <div class="sheet-list" id="pickerSheetList"></div>
+    </div>
+  </div>
+
+  <!-- 系統版本過舊強制更新提示視窗（支援 2 分鐘一次性草稿暫存與重整還原） -->
+  <div class="modal-backdrop hidden" id="versionUpdateModal" role="dialog" aria-modal="true" aria-labelledby="versionUpdateTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 id="versionUpdateTitle">🔔 系統已更新，請重新載入</h3>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc" id="versionUpdateDesc">系統已有新版本，為避免舊版程式造成資料異常，請點選下方按鈕載入最新版。</p>
+        <div class="success-meta" id="versionUpdateMeta"></div>
+        <p class="modal-desc" style="margin-top: 10px; margin-bottom: 0;">
+          💡 您目前填寫的內容將自動暫存（2 分鐘內一次性有效），更新完成後會自動幫您還原，無需重填！
+        </p>
+      </div>
+      <div class="modal-foot modal-foot-center">
+        <button type="button" class="btn btn-primary btn-lg" id="btnForceReloadWithDraft">🔄 立即更新並保留目前內容</button>
+      </div>
     </div>
   </div>
 

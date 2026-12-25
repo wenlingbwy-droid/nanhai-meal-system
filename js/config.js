@@ -2,13 +2,17 @@
  * 南海寺用餐回報及統計系統 — 系統設定與時間鎖定規則
  */
 window.AppConfig = (function () {
-  const APP_VERSION = 'v2026.12.25.2';
+  const APP_VERSION = 'v2026.12.25.3';
+
+  // 更新重整前草稿暫存有效時間（2 分鐘，還原後立即清除）
+  const DRAFT_TTL_MS = 2 * 60 * 1000;
 
   const STORAGE_KEYS = {
     GAS_URL: 'nanhai_meal_gas_url_v1',
     DEMO_RECORDS: 'nanhai_meal_demo_records_v1',
     DEMO_TEA_RECORDS: 'nanhai_meal_demo_tea_v1',
-    LAST_APPLICANT: 'nanhai_meal_last_applicant_v1'
+    LAST_APPLICANT: 'nanhai_meal_last_applicant_v1',
+    UPDATE_DRAFT: 'nanhai_meal_update_draft_v1'
   };
 
   const SPREADSHEET_URL =
@@ -160,6 +164,7 @@ window.AppConfig = (function () {
 
   return {
     APP_VERSION,
+    DRAFT_TTL_MS,
     STORAGE_KEYS,
     SPREADSHEET_URL,
     DEFAULT_GAS_URL,

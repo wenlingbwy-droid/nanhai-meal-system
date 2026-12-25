@@ -269,6 +269,11 @@
     pickerSheetSearch: $('pickerSheetSearch'),
     pickerSheetList: $('pickerSheetList'),
 
+    versionUpdateModal: $('versionUpdateModal'),
+    versionUpdateDesc: $('versionUpdateDesc'),
+    versionUpdateMeta: $('versionUpdateMeta'),
+    btnForceReloadWithDraft: $('btnForceReloadWithDraft'),
+
     recordDetailModal: $('recordDetailModal'),
     recordDetailModalTitle: $('recordDetailModalTitle'),
     recordDetailModalBody: $('recordDetailModalBody'),
@@ -455,10 +460,196 @@
     els.recordDetailModal.classList.add('hidden');
   }
 
+  let pendingRequiredVersion = '';
+
+  function getActiveTabName() {
+    const active = document.querySelector('.tab-panel.active');
+    return active ? active.id.replace(/^tab-/, '') : 'report';
+  }
+
+  function hasUnsavedFormContent() {
+    return Boolean(
+      els.inputMealNames.value.trim() ||
+      els.inputNoMealNames.value.trim() ||
+      els.inputNotes.value.trim() ||
+      state.step3Tea.selectedDrinks.size > 0 ||
+      Number(state.step3Tea.snackCount || 0) > 0 ||
+      state.teaPage.selectedDrinks.size > 0 ||
+      Number(state.teaPage.snackCount || 0) > 0 ||
+      els.inputTeaNotes.value.trim()
+    );
+  }
+
   /**
-   * 檢查遠端 version.json，避免手機／LINE 瀏覽器更新後仍讀到舊版快取程式
+   * 強制重整更新前將目前填寫資料暫存至 sessionStorage（2 分鐘有效、還原後立即清除）
    */
-  async function checkAppVersionUpdate() {
+  function saveUpdateDraft() {
+    try {
+      const draft = {
+        savedAt: Date.now(),
+        activeTab: getActiveTabName(),
+        report: {
+          currentStep: state.currentStep,
+          applicant: els.inputApplicant.value,
+          group: els.inputGroup.value,
+          date: els.inputDate.value,
+          identity: els.inputIdentity.value,
+          identityOther: els.inputIdentityOther.value,
+          mealNames: state.currentStep === 4 ? parser.joinNames(state.confirmMealNames) : els.inputMealNames.value,
+          noMealNames: state.currentStep === 4 ? parser.joinNames(state.confirmNoMealNames) : els.inputNoMealNames.value,
+          selectedMealType: state.selectedMealType,
+          selectedPortion: state.selectedPortion,
+          portionOther: els.inputPortionOther.value,
+          selectedLocation: state.selectedLocation,
+          locationOther: els.inputLocationOther.value,
+          selectedNeeds: Array.from(state.selectedNeeds),
+          needsOther: els.inputNeedsOther.value,
+          utensils: els.inputUtensils.value,
+          notes: els.inputNotes.value,
+          editingRecordId: state.editingRecordId,
+          forceNewBatch: state.forceNewBatch,
+          step3Tea: {
+            pickupTime: state.step3Tea.pickupTime,
+            selectedDrinks: Array.from(state.step3Tea.selectedDrinks),
+            drinkMeta: state.step3Tea.drinkMeta,
+            drinkOther: els.inputDrinkOther.value,
+            snackCount: state.step3Tea.snackCount
+          }
+        },
+        tea: {
+          applicant: els.teaApplicant.value,
+          group: els.teaGroup.value,
+          date: els.teaDate.value,
+          pickupTime: state.teaPage.pickupTime,
+          selectedDrinks: Array.from(state.teaPage.selectedDrinks),
+          drinkMeta: state.teaPage.drinkMeta,
+          drinkOther: els.inputTeaDrinkOther.value,
+          snackCount: state.teaPage.snackCount,
+          notes: els.inputTeaNotes.value,
+          editingId: state.teaPage.editingId,
+          forceNewBatch: state.teaPage.forceNewBatch
+        }
+      };
+      sessionStorage.setItem(cfg.STORAGE_KEYS.UPDATE_DRAFT, JSON.stringify(draft));
+    } catch (e) {
+      // sessionStorage 不可用時略過
+    }
+  }
+
+  /**
+   * 頁面重載後自動檢查並還原 2 分鐘內的一次性草稿（還原後立刻刪除）
+   */
+  function restoreUpdateDraftIfAny() {
+    let raw = null;
+    try {
+      raw = sessionStorage.getItem(cfg.STORAGE_KEYS.UPDATE_DRAFT);
+      if (!raw) return false;
+      // 一次性使用：讀出後立刻刪除，避免殘留
+      sessionStorage.removeItem(cfg.STORAGE_KEYS.UPDATE_DRAFT);
+    } catch (e) {
+      return false;
+    }
+
+    try {
+      const draft = JSON.parse(raw);
+      if (!draft || !draft.savedAt || Date.now() - draft.savedAt > cfg.DRAFT_TTL_MS) {
+        return false;
+      }
+
+      if (draft.report) {
+        const r = draft.report;
+        els.inputApplicant.value = r.applicant || '';
+        els.inputGroup.value = r.group || '';
+        if (r.date) els.inputDate.value = r.date;
+        els.inputIdentity.value = r.identity || '';
+        els.inputIdentityOther.value = r.identityOther || '';
+        els.inputMealNames.value = r.mealNames || '';
+        els.inputNoMealNames.value = r.noMealNames || '';
+        state.selectedMealType = r.selectedMealType || '';
+        state.selectedPortion = r.selectedPortion || '1';
+        els.inputPortionOther.value = r.portionOther || '';
+        state.selectedLocation = r.selectedLocation || '義工教室';
+        els.inputLocationOther.value = r.locationOther || '';
+        state.selectedNeeds = new Set(r.selectedNeeds || []);
+        els.inputNeedsOther.value = r.needsOther || '';
+        els.inputUtensils.value = r.utensils || '';
+        els.inputNotes.value = r.notes || '';
+        els.inputNotesStep3.value = r.notes || '';
+        state.editingRecordId = r.editingRecordId || '';
+        state.forceNewBatch = Boolean(r.forceNewBatch);
+
+        if (r.step3Tea) {
+          state.step3Tea.pickupTime = r.step3Tea.pickupTime || '';
+          state.step3Tea.selectedDrinks = new Set(r.step3Tea.selectedDrinks || []);
+          state.step3Tea.drinkMeta = r.step3Tea.drinkMeta || {};
+          els.inputDrinkOther.value = r.step3Tea.drinkOther || '';
+          state.step3Tea.snackCount = Number(r.step3Tea.snackCount || 0);
+        }
+
+        applyDateLockState();
+        renderAllOptionGroups();
+        updateNamePreviews();
+        handleApplicantChanged(els.inputApplicant.value, true, false);
+
+        if (r.currentStep && r.currentStep >= 1 && r.currentStep <= 4) {
+          if (r.currentStep === 2 && state.skipMealStep) goToStep(3);
+          else goToStep(r.currentStep);
+        }
+      }
+
+      if (draft.tea) {
+        const t = draft.tea;
+        els.teaApplicant.value = t.applicant || '';
+        els.teaGroup.value = t.group || '';
+        if (t.date) els.teaDate.value = t.date;
+        state.teaPage.pickupTime = t.pickupTime || '';
+        state.teaPage.selectedDrinks = new Set(t.selectedDrinks || []);
+        state.teaPage.drinkMeta = t.drinkMeta || {};
+        els.inputTeaDrinkOther.value = t.drinkOther || '';
+        state.teaPage.snackCount = Number(t.snackCount || 0);
+        els.inputTeaNotes.value = t.notes || '';
+        state.teaPage.editingId = t.editingId || '';
+        state.teaPage.forceNewBatch = Boolean(t.forceNewBatch);
+
+        applyTeaDateLockState();
+        renderTeaPageControls();
+        handleTeaApplicantChanged(els.teaApplicant.value, true, false);
+      }
+
+      if (draft.activeTab && draft.activeTab !== 'report') {
+        switchTab(draft.activeTab);
+      }
+
+      showToast(`已更新至最新版（${cfg.APP_VERSION}），並為您還原剛才填寫的草稿！`, 'success');
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function openVersionUpdateModal({ requiredVersion, message }) {
+    pendingRequiredVersion = requiredVersion || '';
+    els.versionUpdateDesc.textContent =
+      message || '系統已有新版本，為避免舊版程式造成資料異常，請點選下方按鈕更新至最新版。';
+    els.versionUpdateMeta.innerHTML = `
+      <div>目前使用版本：<strong>${escapeHtml(cfg.APP_VERSION)}</strong></div>
+      <div>系統要求版本：<strong>${escapeHtml(requiredVersion || '最新版本')}</strong></div>
+    `;
+    els.versionUpdateModal.classList.remove('hidden');
+  }
+
+  function forceReloadToLatestVersion() {
+    saveUpdateDraft();
+    const url = new URL(window.location.href);
+    if (pendingRequiredVersion) url.searchParams.set('v', pendingRequiredVersion);
+    url.searchParams.set('_t', String(Date.now()));
+    window.location.replace(url.toString());
+  }
+
+  /**
+   * 檢查遠端 version.json（啟動與切回前景時觸發），避免手機／LINE 瀏覽器讀到舊快取
+   */
+  async function checkAppVersionUpdate(isResumeCheck = false) {
     if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
     try {
       const res = await fetch(`version.json?_t=${Date.now()}`, { cache: 'no-store' });
@@ -466,12 +657,18 @@
       const data = await res.json();
       const remoteVer = String(data.version || '').trim();
       if (remoteVer && remoteVer !== cfg.APP_VERSION) {
+        if (isResumeCheck && hasUnsavedFormContent()) {
+          openVersionUpdateModal({
+            requiredVersion: remoteVer,
+            message: `偵測到系統已更新至 ${remoteVer}，請點選更新以載入最新功能。`
+          });
+          return;
+        }
         const key = 'nanhai_reloaded_ver';
         if (sessionStorage.getItem(key) !== remoteVer) {
           sessionStorage.setItem(key, remoteVer);
-          const url = new URL(window.location.href);
-          url.searchParams.set('v', remoteVer);
-          window.location.replace(url.toString());
+          pendingRequiredVersion = remoteVer;
+          forceReloadToLatestVersion();
         }
       }
     } catch (e) {
@@ -1318,6 +1515,7 @@
       }
       renderLookupBox();
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`查詢既有紀錄失敗：${err.message}`, 'error');
     }
   }
@@ -1819,6 +2017,7 @@
         metaLines
       });
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`儲存失敗：${err.message}`, 'error');
     } finally {
       setLoading(false);
@@ -1846,6 +2045,7 @@
       await performLookup();
       showToast('已刪除該筆回報紀錄', 'success');
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`刪除失敗：${err.message}`, 'error');
     } finally {
       setLoading(false);
@@ -1948,6 +2148,7 @@
       }
       renderTeaLookupBox();
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`查詢茶水申請失敗：${err.message}`, 'error');
     }
   }
@@ -2083,6 +2284,7 @@
         ]
       });
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`儲存茶水申請失敗：${err.message}`, 'error');
     } finally {
       setLoading(false);
@@ -2105,6 +2307,7 @@
       await performTeaLookup();
       showToast('已刪除該筆茶水點心申請', 'success');
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`刪除失敗：${err.message}`, 'error');
     } finally {
       setLoading(false);
@@ -2261,6 +2464,7 @@
       state.queryHasLoaded = true;
       renderQueryResults();
     } catch (err) {
+      if (err && err.versionMismatch) return;
       showToast(`查詢失敗：${err.message}`, 'error');
     } finally {
       setLoading(false);
@@ -2528,6 +2732,7 @@
       handleApplicantChanged(els.inputApplicant.value, true, false);
       handleTeaApplicantChanged(els.teaApplicant.value, true, false);
     } catch (err) {
+      if (err && err.versionMismatch) return;
       updateConnectionUI(true);
       showToast(`載入清單失敗：${err.message}`, 'error');
     } finally {
@@ -2603,6 +2808,17 @@
       resetTeaFormKeepApplicant(true);
       applyTeaDateLockState();
       showToast('已切換至明天，可直接新增茶水申請', 'info');
+    });
+
+    // 版本過舊強制更新視窗按鈕 ＋ 監聽後台版本不符通知 ＋ 手機切回前景檢查
+    els.btnForceReloadWithDraft.addEventListener('click', forceReloadToLatestVersion);
+    api.onVersionMismatch((info) => {
+      openVersionUpdateModal(info);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkAppVersionUpdate(true);
+      }
     });
 
     // 儲存成功＆連線異常視窗
@@ -2948,7 +3164,8 @@
     updateNamePreviews();
 
     await initDataFromSource();
-    if (els.inputApplicant.value && els.inputGroup.value) {
+    const restored = restoreUpdateDraftIfAny();
+    if (!restored && els.inputApplicant.value && els.inputGroup.value) {
       await performLookup();
     }
   }

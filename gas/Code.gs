@@ -67,7 +67,8 @@ const DEFAULT_LISTS = {
   用餐需求: ['X湯', 'X水果', 'X副食', 'X奶製品', '貴賓', '外帶', '自備餐盒'],
   送餐地點: ['自取', '義工教室', '巡查亭', '客1', '客2', '簡報1', '簡報2', '陽光廚房', '行3', '守衛亭'],
   飲料需求: ['當日茶水', '特調', '白開水', '無糖', '無咖啡因', '運動飲料', '冰飲'],
-  餐具需求: ['自備餐具', '免洗筷', '免洗湯匙', '免洗筷＋湯匙']
+  餐具需求: ['自備餐具', '免洗筷', '免洗湯匙', '免洗筷＋湯匙'],
+  系統版本: []
 };
 
 const LIST_HEADER_ALIASES = {
@@ -78,7 +79,8 @@ const LIST_HEADER_ALIASES = {
   用餐需求: ['用餐需求', '特殊需求', '特殊餐需求'],
   送餐地點: ['送餐地點', '取餐地點', '配送地點'],
   飲料需求: ['飲料需求', '茶水需求', '飲品需求'],
-  餐具需求: ['餐具需求', '餐具']
+  餐具需求: ['餐具需求', '餐具'],
+  系統版本: ['系統版本', '最低系統版本', '版本', 'version', 'Version']
 };
 
 function getSpreadsheet_() {
@@ -524,10 +526,62 @@ function deleteTeaById_(ss, recordId) {
   return true;
 }
 
+/**
+ * 語意化數字版本比對（如 v2026.12.25.3 vs v2026.12.25.2）
+ * 回傳 -1 表示 a < b，0 表示相等，1 表示 a > b
+ */
+function compareVersions_(a, b) {
+  const parse = function (str) {
+    const clean = String(str || '').trim().replace(/^[vV]/, '');
+    if (!clean) return [];
+    return clean.split('.').map(function (p) {
+      const n = parseInt(p, 10);
+      return isNaN(n) ? 0 : n;
+    });
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (pb.length === 0) return 0;
+  if (pa.length === 0) return -1;
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = i < pa.length ? pa[i] : 0;
+    const vb = i < pb.length ? pb[i] : 0;
+    if (va < vb) return -1;
+    if (va > vb) return 1;
+  }
+  return 0;
+}
+
+/**
+ * 讀取「清單」工作表中的「系統版本」並驗證前端版本是否相容
+ * 若「清單」未填寫系統版本，則不阻擋；若前端版本小於清單設定版本（或未帶版本）則阻擋並要求重整
+ */
+function checkClientVersion_(ss, clientVersion, preloadedLists) {
+  const listObj = preloadedLists || readLists_(ss).lists;
+  const verArr = listObj && listObj['系統版本'] ? listObj['系統版本'] : [];
+  const requiredVersion = verArr.length > 0 ? String(verArr[0] || '').trim() : '';
+  if (!requiredVersion) {
+    return { ok: true, requiredVersion: '' };
+  }
+  const clientVer = String(clientVersion || '').trim();
+  if (compareVersions_(clientVer, requiredVersion) < 0) {
+    return {
+      ok: false,
+      versionMismatch: true,
+      requiredVersion: requiredVersion,
+      clientVersion: clientVer || '舊版',
+      error: '系統已更新至 ' + requiredVersion + '，您目前使用的版本（' + (clientVer || '舊版') + '）已過舊，請點選更新按鈕載入最新版。'
+    };
+  }
+  return { ok: true, requiredVersion: requiredVersion };
+}
+
 function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
     const action = String(params.action || 'init').trim();
+    const clientVersion = String(params.clientVersion || '').trim();
     const ss = getSpreadsheet_();
     const now = new Date();
     const serverMeta = {
@@ -539,6 +593,12 @@ function doGet(e) {
 
     if (action === 'init') {
       const listData = readLists_(ss);
+      const verCheck = checkClientVersion_(ss, clientVersion, listData.lists);
+      if (!verCheck.ok) {
+        return jsonResponse_(verCheck);
+      }
+      serverMeta.requiredVersion = verCheck.requiredVersion;
+
       const appData = readApplicantGroups_(ss);
 
       const mergedApplicants = listData.lists['申請人'].slice();
@@ -563,6 +623,13 @@ function doGet(e) {
         server: serverMeta
       });
     }
+
+    // 查詢類 API（lookup / query / lookupTea / queryTea）執行前先驗證系統版本
+    const verCheck = checkClientVersion_(ss, clientVersion);
+    if (!verCheck.ok) {
+      return jsonResponse_(verCheck);
+    }
+    serverMeta.requiredVersion = verCheck.requiredVersion;
 
     if (action === 'lookup') {
       const applicant = String(params.applicant || '').trim();
@@ -644,6 +711,12 @@ function doPost(e) {
     const payload = JSON.parse(raw);
     const action = String(payload.action || 'save').trim();
     const ss = getSpreadsheet_();
+
+    // 存檔／刪除前先檢查「清單」工作表中的系統版本
+    const verCheck = checkClientVersion_(ss, payload.clientVersion);
+    if (!verCheck.ok) {
+      return jsonResponse_(verCheck);
+    }
 
     if (action === 'save') {
       const rec = payload.record || {};

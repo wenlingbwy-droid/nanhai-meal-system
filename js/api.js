@@ -2,14 +2,25 @@
  * Google Sheets API 串接層（支援 Google Apps Script 正式連線 ＋ 本機測試模式）
  */
 window.MealAPI = (function () {
-  const { STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, getGasUrl } = window.AppConfig;
+  const { APP_VERSION, STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, getGasUrl } = window.AppConfig;
 
   let runtimeLocalFallback = false;
   let lastCloudError = '';
   let fallbackListeners = [];
+  let versionMismatchListeners = [];
 
   function onCloudFallback(fn) {
     if (typeof fn === 'function') fallbackListeners.push(fn);
+  }
+
+  function onVersionMismatch(fn) {
+    if (typeof fn === 'function') versionMismatchListeners.push(fn);
+  }
+
+  function notifyVersionMismatch(info) {
+    versionMismatchListeners.forEach((fn) => {
+      try { fn(info); } catch (e) { /* ignore */ }
+    });
   }
 
   function triggerCloudFallback(errMsg) {
@@ -317,9 +328,22 @@ window.MealAPI = (function () {
     }
   }
 
+  function buildVersionError(data) {
+    const err = new Error(data.error || `系統已更新至 ${data.requiredVersion || '最新版'}，請重新載入`);
+    err.versionMismatch = true;
+    err.requiredVersion = data.requiredVersion || '';
+    err.clientVersion = data.clientVersion || APP_VERSION;
+    notifyVersionMismatch({
+      requiredVersion: err.requiredVersion,
+      clientVersion: err.clientVersion,
+      message: err.message
+    });
+    return err;
+  }
+
   async function gasGet(params) {
     const base = getGasUrl();
-    const qs = new URLSearchParams(params).toString();
+    const qs = new URLSearchParams({ ...params, clientVersion: APP_VERSION }).toString();
     const url = `${base}${base.includes('?') ? '&' : '?'}${qs}`;
     const res = await fetchWithTimeout(url, { method: 'GET', redirect: 'follow' });
     if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
@@ -329,7 +353,10 @@ window.MealAPI = (function () {
     } catch (e) {
       throw new Error('後台回傳格式異常（請確認後台存取權限或稍後重試）');
     }
-    if (!data.ok) throw new Error(data.error || '後台 API 回傳錯誤');
+    if (!data.ok) {
+      if (data.versionMismatch) throw buildVersionError(data);
+      throw new Error(data.error || '後台 API 回傳錯誤');
+    }
     return data;
   }
 
@@ -340,7 +367,7 @@ window.MealAPI = (function () {
       method: 'POST',
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body)
+      body: JSON.stringify({ ...body, clientVersion: APP_VERSION })
     });
     if (!res.ok) throw new Error(`HTTP 錯誤 (${res.status})`);
     let data;
@@ -349,7 +376,10 @@ window.MealAPI = (function () {
     } catch (e) {
       throw new Error('後台回傳格式異常（請確認後台存取權限或稍後重試）');
     }
-    if (!data.ok) throw new Error(data.error || '寫入後台失敗');
+    if (!data.ok) {
+      if (data.versionMismatch) throw buildVersionError(data);
+      throw new Error(data.error || '寫入後台失敗');
+    }
     return data;
   }
 
@@ -387,6 +417,7 @@ window.MealAPI = (function () {
         resetCloudFallback();
         return res;
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         triggerCloudFallback(err.message);
         return buildLocalInitResponse({
           fallbackFromCloud: true,
@@ -411,6 +442,7 @@ window.MealAPI = (function () {
           date: slashDate
         });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         triggerCloudFallback(err.message);
       }
     }
@@ -441,6 +473,7 @@ window.MealAPI = (function () {
           mealType: mealType || ''
         });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         triggerCloudFallback(err.message);
       }
     }
@@ -473,6 +506,7 @@ window.MealAPI = (function () {
       try {
         return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew), teaSync: teaSync || null });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         if (String(err.message || '').includes('鎖定')) throw err;
         triggerCloudFallback(err.message);
       }
@@ -545,6 +579,7 @@ window.MealAPI = (function () {
       try {
         return await gasPost({ action: 'delete', id });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         if (String(err.message || '').includes('鎖定')) throw err;
         triggerCloudFallback(err.message);
       }
@@ -569,6 +604,7 @@ window.MealAPI = (function () {
           date: slashDate
         });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         triggerCloudFallback(err.message);
       }
     }
@@ -592,6 +628,7 @@ window.MealAPI = (function () {
           dateTo: toSlash
         });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         triggerCloudFallback(err.message);
       }
     }
@@ -618,6 +655,7 @@ window.MealAPI = (function () {
       try {
         return await gasPost({ action: 'saveTea', record: normalized, forceNew: Boolean(forceNew) });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         if (String(err.message || '').includes('鎖定')) throw err;
         triggerCloudFallback(err.message);
       }
@@ -659,6 +697,7 @@ window.MealAPI = (function () {
       try {
         return await gasPost({ action: 'deleteTea', id });
       } catch (err) {
+        if (err && err.versionMismatch) throw err;
         if (String(err.message || '').includes('鎖定')) throw err;
         triggerCloudFallback(err.message);
       }
@@ -677,6 +716,7 @@ window.MealAPI = (function () {
     isCloudMode,
     getConnectionState,
     onCloudFallback,
+    onVersionMismatch,
     resetCloudFallback,
     fetchInit,
     lookupRecords,
