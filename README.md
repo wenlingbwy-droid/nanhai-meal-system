@@ -30,13 +30,13 @@
 
 ### 1. 部署 Google Apps Script 後端（連結 Google Sheet）
 
-1. 開啟目標 Google Sheet：[南海寺用餐登記試算表](https://docs.google.com/spreadsheets/d/1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig/edit?gid=1585224634#gid=1585224634)
+1. 開啟目標 Google Sheet 試算表。
 2. 點選上方選單 **「擴充功能」→「Apps Script」**。
 3. 將 [`gas/Code.gs`](./gas/Code.gs) 完整貼入編輯器並按 `Ctrl+S` 儲存。
 4. 點選右上角 **「部署」→「新增部署作業」→ 類型選「網路應用程式」**：
    - 執行身分：**我**
    - 誰可以存取：**所有人**
-5. 系統已在 [`js/config.js`](./js/config.js) 固定內建 Apps Script 連線網址（免重複設定）；若未來更換部署網址，只需修改 `DEFAULT_GAS_URL` 並推送更新即可。點擊畫面右上角連線狀態膠囊可即時重新連線並刷新最新清單；若雲端連線異常，系統會在畫面上方顯示警告橫幅並自動降級為本機模式。
+5. 將部署完成後取得的網路應用程式網址設定於 [`js/config.js`](./js/config.js) 的 `DEFAULT_GAS_URL` 並推送更新即可。若後台連線異常，系統會跳出提醒並自動切換為本機暫存模式。
 
 > **相容性說明**：`gas/Code.gs` 會自動偵測 `清單` 工作表的橫向欄位標題（或直向「類別｜項目」格式），並依 `用餐回報` 第 1 列現有標題自動對應寫入，不會破壞既有欄位順序。
 

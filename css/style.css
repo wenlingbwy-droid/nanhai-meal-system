@@ -45,6 +45,7 @@ body {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 .app-shell {
@@ -1852,7 +1853,11 @@ input[type='date'].text-input {
   top: calc(100% + 6px);
   left: 0;
   width: 320px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 20px);
+  max-height: 85dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: #fff;
   border: 1.5px solid var(--border-strong);
   border-radius: 12px;
@@ -1898,7 +1903,7 @@ input[type='date'].text-input {
 
 .dr-weekdays {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   text-align: center;
   font-size: 12px;
   font-weight: 700;
@@ -1908,12 +1913,18 @@ input[type='date'].text-input {
 
 .dr-days-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
 }
 
 .dr-day {
+  width: 100%;
+  min-width: 0;
   height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -1922,6 +1933,7 @@ input[type='date'].text-input {
   font-family: inherit;
   color: var(--text);
   cursor: pointer;
+  line-height: 1;
 }
 
 .dr-day:hover:not(.empty) {
@@ -2092,6 +2104,9 @@ input[type='date'].text-input {
 .modal-card {
   width: 100%;
   max-width: 540px;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
   background: #fff;
   border-radius: 14px;
   box-shadow: var(--shadow-lg);
@@ -2104,6 +2119,7 @@ input[type='date'].text-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 
 .modal-head h3 {
@@ -2123,6 +2139,9 @@ input[type='date'].text-input {
 
 .modal-body {
   padding: 16px 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
 }
 
 .modal-desc {
@@ -2146,8 +2165,10 @@ input[type='date'].text-input {
   border-top: 1px solid var(--border);
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
   background: #fcfaf6;
+  flex-shrink: 0;
 }
 
 /* ==================== Toast & Loading ==================== */
@@ -2355,8 +2376,51 @@ input[type='date'].text-input {
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: min(340px, calc(100vw - 24px));
+    width: min(340px, calc(100vw - 20px));
+    padding: 10px;
     z-index: 92;
+  }
+
+  .dr-days-grid {
+    gap: 2px;
+  }
+
+  .dr-day {
+    height: 34px;
+    font-size: 13px;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-head {
+    padding: 12px 14px;
+  }
+
+  .modal-body {
+    padding: 14px;
+  }
+
+  .modal-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+
+  .modal-foot.modal-foot-stack {
+    flex-direction: column;
+  }
+
+  .modal-foot .btn {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .export-item-card .btn {
+    flex-shrink: 0;
   }
 
   .query-btn-col .btn {
