@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.4" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.5" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.4" defer></script>
-  <script src="js/parser.js?v=20261225.4" defer></script>
-  <script src="js/api.js?v=20261225.4" defer></script>
-  <script src="js/excel-export.js?v=20261225.4" defer></script>
-  <script src="js/app.js?v=20261225.4" defer></script>
+  <script src="js/config.js?v=20261225.5" defer></script>
+  <script src="js/parser.js?v=20261225.5" defer></script>
+  <script src="js/api.js?v=20261225.5" defer></script>
+  <script src="js/excel-export.js?v=20261225.5" defer></script>
+  <script src="js/app.js?v=20261225.5" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -123,6 +123,18 @@
 
         <!-- ==================== 步驟 1：基本資料與人員名單 ==================== -->
         <div id="reportStep1">
+          <!-- 同組續報下一餐提示條（僅在點選「同組續報下一餐」後顯示） -->
+          <div class="alert alert-info continue-meal-banner hidden" id="continueMealBanner" role="status">
+            <div class="alert-icon">🔁</div>
+            <div class="alert-body continue-banner-body">
+              <div>
+                <strong id="continueMealTitle">續報模式：已保留上一筆組別與名單</strong>
+                <p id="continueMealText">請確認本餐人數是否有異動，確認後點「下一步」即可快速填報下一餐。</p>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" id="btnCancelContinueMode">取消續報（清空）</button>
+            </div>
+          </div>
+
           <div class="card">
             <div class="card-header">
               <h2>一、基本資料與既有紀錄查詢</h2>
@@ -173,6 +185,7 @@
                 <div class="quick-date-row">
                   <button type="button" class="chip-mini" id="btnDateToday">今天</button>
                   <button type="button" class="chip-mini" id="btnDateTomorrow">明天</button>
+                  <button type="button" class="chip-mini" id="btnDateNextDay" title="將目前日期往後加 1 天（適合報隔天早齋）">+1天</button>
                   <button type="button" class="chip-mini hidden" id="btnDateDemo1219">12/19 範例</button>
                   <span class="weekday-badge" id="selectedWeekday"></span>
                 </div>
@@ -285,25 +298,73 @@
             <div class="field-group">
               <label class="field-label required">餐別（單選，預設午齋）</label>
               <div class="btn-group" id="groupMealType" role="radiogroup" aria-label="餐別"></div>
+              <!-- 重複餐別防呆警告（當同日同組已有此餐別紀錄且正在新增/續報時提示） -->
+              <div class="alert alert-warn duplicate-meal-banner hidden" id="duplicateMealBanner" role="alert">
+                <div class="alert-icon">⚠️</div>
+                <div class="alert-body">
+                  <strong>防呆提醒：該組別此餐別已有回報紀錄</strong>
+                  <p id="duplicateMealBannerText"></p>
+                </div>
+              </div>
             </div>
 
-            <!-- 餐量 (純數字單選：0.5 / 0.7 / 1 / 1.5 / 2 / 其他，預設 1，已移除包饅) -->
+            <!-- 餐量 (純數字單選：0.5 / 0.7 / 1 / 1.5 / 2 / 其他，預設 1，並支援折疊式同餐混搭份量) -->
             <div class="field-group">
               <div class="label-row">
                 <label class="field-label required">餐量規格（純數字，預設 1）</label>
-                <span class="field-sub-inline">本筆用餐人員共用此餐量；選「其他」可自行輸入特殊份數</span>
+                <button type="button" class="btn-mixed-toggle" id="btnToggleMixedPortion">🔀 同餐有不同份量？</button>
               </div>
-              <div class="btn-group" id="groupPortion" role="radiogroup" aria-label="餐量"></div>
-              <div class="other-input-wrap hidden" id="portionOtherWrap">
-                <label class="other-label required" for="inputPortionOther">請填寫其他餐量數字</label>
-                <input
-                  type="number"
-                  id="inputPortionOther"
-                  class="text-input"
-                  step="0.1"
-                  min="0.1"
-                  placeholder="例如：0.8、2.5、3（必填數字）"
-                />
+
+              <!-- 單一餐量模式（預設，保持畫面簡潔） -->
+              <div id="singlePortionWrap">
+                <div class="field-sub portion-sub-hint">本筆用餐人員共用此餐量；選「其他」可自行輸入特殊份數</div>
+                <div class="btn-group" id="groupPortion" role="radiogroup" aria-label="餐量"></div>
+                <div class="other-input-wrap hidden" id="portionOtherWrap">
+                  <label class="other-label required" for="inputPortionOther">請填寫其他餐量數字</label>
+                  <input
+                    type="number"
+                    id="inputPortionOther"
+                    class="text-input"
+                    step="0.1"
+                    min="0.1"
+                    placeholder="例如：0.8、2.5、3（必填數字）"
+                  />
+                </div>
+              </div>
+
+              <!-- 同餐混搭不同份量模式（點開才顯示，含人數防呆核對） -->
+              <div class="mixed-portion-panel hidden" id="mixedPortionPanel">
+                <div class="mixed-status-bar" id="mixedStatusBar">
+                  <div class="mixed-status-text" id="mixedStatusText">本次用餐 0 人 ｜ 已分配 0 人</div>
+                  <div class="mixed-quick-actions">
+                    <button type="button" class="chip-mini" id="btnMixedFillRemaining">✨ 剩餘全給 1</button>
+                    <button type="button" class="chip-mini" id="btnMixedReset">歸零</button>
+                  </div>
+                </div>
+                <div class="mixed-portion-rows" id="mixedPortionRows"></div>
+                <div class="mixed-custom-row">
+                  <div class="mixed-custom-label">
+                    <span>其他餐量</span>
+                    <input
+                      type="number"
+                      id="mixedCustomPortionVal"
+                      class="text-input mixed-custom-spec"
+                      step="0.1"
+                      min="0.1"
+                      placeholder="如 0.8"
+                      aria-label="其他自訂餐量規格"
+                    />
+                  </div>
+                  <div class="qty-stepper">
+                    <button type="button" class="qty-btn" id="btnMixedCustomMinus" aria-label="減少其他餐量人數">−</button>
+                    <input type="number" id="mixedCustomPortionQty" class="qty-input" min="0" step="1" value="0" aria-label="其他自訂餐量人數" />
+                    <span class="qty-unit">人</span>
+                    <button type="button" class="qty-btn" id="btnMixedCustomPlus" aria-label="增加其他餐量人數">＋</button>
+                  </div>
+                </div>
+                <div class="mixed-panel-hint">
+                  💡 存檔時系統會自動依份數拆筆寫入後台，並共用本次送餐地點、餐具與備註（不用餐名單與茶水只會記錄一次，不會重複計算）。
+                </div>
               </div>
             </div>
 
@@ -456,6 +517,18 @@
               <div class="alert-body">
                 <strong>偵測到重複姓名</strong>
                 <p id="duplicateWarningText"></p>
+              </div>
+            </div>
+
+            <!-- 步驟 4 防呆：混搭餐量總人數與目前確認名單人數不符時阻擋送出 -->
+            <div class="alert alert-locked hidden" id="mixedMismatchWarning" role="alert">
+              <div class="alert-icon">🛑</div>
+              <div class="alert-body lock-banner-body">
+                <div>
+                  <strong>混搭餐量人數與目前名單不符（無法儲存）</strong>
+                  <p id="mixedMismatchWarningText"></p>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary" id="btnFixMixedPortion">← 回步驟 2 調整份數</button>
               </div>
             </div>
 
@@ -792,7 +865,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.4</span>
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.5</span>
     </footer>
   </div>
 
@@ -859,8 +932,9 @@
         <p id="saveSuccessMessage">您的資料已寫入後台，表單欄位已清空，可繼續填寫下一筆。</p>
         <div class="success-meta" id="saveSuccessMeta"></div>
       </div>
-      <div class="modal-foot modal-foot-center">
-        <button type="button" class="btn btn-primary btn-lg" id="closeSaveSuccessBtn">確定，繼續下一筆</button>
+      <div class="modal-foot modal-foot-stack">
+        <button type="button" class="btn btn-outline btn-lg hidden" id="continueNextMealBtn">➕ 同組續報下一餐（保留組別與名單）</button>
+        <button type="button" class="btn btn-primary btn-lg" id="closeSaveSuccessBtn">確定，清空填下一組</button>
       </div>
     </div>
   </div>

@@ -1076,6 +1076,181 @@ input[type='date'].text-input {
   justify-content: center;
 }
 
+.modal-foot-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.modal-foot-stack .btn {
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+/* ==================== 方案 A：續報模式提示 & 防呆重複提醒 ==================== */
+.continue-meal-banner {
+  margin-top: 0;
+  margin-bottom: 14px;
+}
+
+.continue-banner-body {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.duplicate-meal-banner {
+  margin-top: 10px;
+  margin-bottom: 0;
+}
+
+/* ==================== 方案 B：同餐混搭不同份量折疊面板 ==================== */
+.portion-sub-hint {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+
+.btn-mixed-toggle {
+  border: 1.5px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-mixed-toggle.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.btn-mixed-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mixed-portion-panel {
+  margin-top: 8px;
+  padding: 13px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid #b9ddd2;
+  background: #f5fbf9;
+}
+
+.mixed-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1.5px solid var(--border-strong);
+  margin-bottom: 10px;
+}
+
+.mixed-status-bar.status-ok {
+  background: #edf7f1;
+  border-color: #6ab58b;
+  color: #195f39;
+}
+
+.mixed-status-bar.status-under {
+  background: #fff9eb;
+  border-color: #e6b85c;
+  color: #7c4d08;
+}
+
+.mixed-status-bar.status-over {
+  background: var(--danger-soft);
+  border-color: #e09188;
+  color: #8c2119;
+}
+
+.mixed-status-text {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.mixed-quick-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mixed-portion-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  gap: 8px;
+}
+
+.mixed-portion-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+}
+
+.mixed-portion-row.has-qty {
+  border-color: var(--primary);
+  background: #f0f9f6;
+}
+
+.mixed-portion-spec {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary);
+  min-width: 54px;
+}
+
+.mixed-custom-row {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1.5px dashed var(--amber);
+  background: #fffcf6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mixed-custom-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--amber-hover);
+}
+
+.mixed-custom-spec {
+  width: 96px;
+  padding: 6px 9px;
+}
+
+.mixed-panel-hint {
+  margin-top: 9px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
 .export-cards-list {
   display: flex;
   flex-direction: column;

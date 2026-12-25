@@ -34,6 +34,16 @@
     selectedLocation: '義工教室',
     selectedNeeds: new Set(),
 
+    // 方案 A：存檔後同組續報下一餐狀態與快照
+    continueMealMode: false,
+    continueMealMeta: null,
+    lastSavedReportSnapshot: null,
+
+    // 方案 B：步驟 2 同餐混搭不同份量狀態
+    mixedPortionMode: false,
+    mixedPortions: {}, // { '0.5': 2, '2': 1 }
+    mixedCustomPortion: { spec: '', qty: 0 },
+
     // Tab 1 步驟 3 茶水點心狀態
     step3Tea: {
       pickupTime: '',
@@ -124,7 +134,12 @@
     selectedWeekday: $('selectedWeekday'),
     btnDateToday: $('btnDateToday'),
     btnDateTomorrow: $('btnDateTomorrow'),
+    btnDateNextDay: $('btnDateNextDay'),
     btnDateDemo1219: $('btnDateDemo1219'),
+    continueMealBanner: $('continueMealBanner'),
+    continueMealTitle: $('continueMealTitle'),
+    continueMealText: $('continueMealText'),
+    btnCancelContinueMode: $('btnCancelContinueMode'),
 
     inputIdentity: $('inputIdentity'),
     dropdownIdentity: $('dropdownIdentity'),
@@ -153,9 +168,23 @@
 
     step2MealCountHint: $('step2MealCountHint'),
     groupMealType: $('groupMealType'),
+    duplicateMealBanner: $('duplicateMealBanner'),
+    duplicateMealBannerText: $('duplicateMealBannerText'),
+    btnToggleMixedPortion: $('btnToggleMixedPortion'),
+    singlePortionWrap: $('singlePortionWrap'),
     groupPortion: $('groupPortion'),
     portionOtherWrap: $('portionOtherWrap'),
     inputPortionOther: $('inputPortionOther'),
+    mixedPortionPanel: $('mixedPortionPanel'),
+    mixedStatusBar: $('mixedStatusBar'),
+    mixedStatusText: $('mixedStatusText'),
+    btnMixedFillRemaining: $('btnMixedFillRemaining'),
+    btnMixedReset: $('btnMixedReset'),
+    mixedPortionRows: $('mixedPortionRows'),
+    mixedCustomPortionVal: $('mixedCustomPortionVal'),
+    btnMixedCustomMinus: $('btnMixedCustomMinus'),
+    mixedCustomPortionQty: $('mixedCustomPortionQty'),
+    btnMixedCustomPlus: $('btnMixedCustomPlus'),
     groupLocation: $('groupLocation'),
     locationOtherWrap: $('locationOtherWrap'),
     inputLocationOther: $('inputLocationOther'),
@@ -187,6 +216,9 @@
 
     duplicateWarning: $('duplicateWarning'),
     duplicateWarningText: $('duplicateWarningText'),
+    mixedMismatchWarning: $('mixedMismatchWarning'),
+    mixedMismatchWarningText: $('mixedMismatchWarningText'),
+    btnFixMixedPortion: $('btnFixMixedPortion'),
     confirmMealCount: $('confirmMealCount'),
     confirmNoMealCount: $('confirmNoMealCount'),
     addMealPersonInput: $('addMealPersonInput'),
@@ -284,6 +316,7 @@
     saveSuccessTitle: $('saveSuccessTitle'),
     saveSuccessMessage: $('saveSuccessMessage'),
     saveSuccessMeta: $('saveSuccessMeta'),
+    continueNextMealBtn: $('continueNextMealBtn'),
     closeSaveSuccessBtn: $('closeSaveSuccessBtn'),
 
     cloudErrorModal: $('cloudErrorModal'),
@@ -500,6 +533,9 @@
           selectedMealType: state.selectedMealType,
           selectedPortion: state.selectedPortion,
           portionOther: els.inputPortionOther.value,
+          mixedPortionMode: state.mixedPortionMode,
+          mixedPortions: state.mixedPortions,
+          mixedCustomPortion: state.mixedCustomPortion,
           selectedLocation: state.selectedLocation,
           locationOther: els.inputLocationOther.value,
           selectedNeeds: Array.from(state.selectedNeeds),
@@ -565,9 +601,16 @@
         els.inputIdentityOther.value = r.identityOther || '';
         els.inputMealNames.value = r.mealNames || '';
         els.inputNoMealNames.value = r.noMealNames || '';
-        state.selectedMealType = r.selectedMealType || '';
+        state.selectedMealType = r.selectedMealType || '午齋';
         state.selectedPortion = r.selectedPortion || '1';
         els.inputPortionOther.value = r.portionOther || '';
+        state.mixedPortionMode = Boolean(r.mixedPortionMode);
+        state.mixedPortions = r.mixedPortions ? { ...r.mixedPortions } : {};
+        state.mixedCustomPortion = r.mixedCustomPortion
+          ? { spec: String(r.mixedCustomPortion.spec || ''), qty: Math.max(0, parseInt(r.mixedCustomPortion.qty, 10) || 0) }
+          : { spec: '', qty: 0 };
+        els.mixedCustomPortionVal.value = state.mixedCustomPortion.spec;
+        els.mixedCustomPortionQty.value = String(state.mixedCustomPortion.qty);
         state.selectedLocation = r.selectedLocation || '義工教室';
         els.inputLocationOther.value = r.locationOther || '';
         state.selectedNeeds = new Set(r.selectedNeeds || []);
@@ -677,10 +720,37 @@
   }
 
   // ==================== 儲存成功＆連線異常彈窗 ====================
-  function showSaveSuccessModal({ title, message, metaLines }) {
+  function addDaysToDashDate(dashDate, deltaDays) {
+    const baseDash = cfg.toDashDate(dashDate || cfg.getTaipeiNowParts().dateDash);
+    const d = new Date(`${baseDash}T12:00:00+08:00`);
+    d.setDate(d.getDate() + deltaDays);
+    return cfg.getTaipeiNowParts(d).dateDash;
+  }
+
+  function getNextMealSuggestion(prevMealType, prevDateDash) {
+    if (prevMealType === '早齋') {
+      return { mealType: '午齋', dateDash: prevDateDash, crossedDay: false, label: '「午齋」' };
+    }
+    if (prevMealType === '午齋') {
+      return { mealType: '藥石', dateDash: prevDateDash, crossedDay: false, label: '「藥石」' };
+    }
+    if (prevMealType === '藥石') {
+      const nextDate = addDaysToDashDate(prevDateDash, 1);
+      return { mealType: '早齋', dateDash: nextDate, crossedDay: true, label: `隔天 ${cfg.toSlashDate(nextDate).slice(5)}「早齋」` };
+    }
+    return { mealType: '午齋', dateDash: prevDateDash, crossedDay: false, label: '「午齋」' };
+  }
+
+  function showSaveSuccessModal({ title, message, metaLines, showContinueMeal = false, continueBtnLabel = '' }) {
     els.saveSuccessTitle.textContent = title || '已儲存成功！';
     els.saveSuccessMessage.textContent = message || '資料已成功送出，欄位已清空，可繼續填寫下一筆。';
     els.saveSuccessMeta.innerHTML = (metaLines || []).map((line) => `<div>${escapeHtml(line)}</div>`).join('');
+    if (showContinueMeal && state.lastSavedReportSnapshot) {
+      els.continueNextMealBtn.textContent = continueBtnLabel || '➕ 同組續報下一餐（保留組別與名單）';
+      els.continueNextMealBtn.classList.remove('hidden');
+    } else {
+      els.continueNextMealBtn.classList.add('hidden');
+    }
     els.saveSuccessModal.classList.remove('hidden');
   }
 
@@ -729,7 +799,14 @@
       els.inputNoMealNames,
       els.inputIdentity,
       els.inputIdentityOther,
+      els.btnToggleMixedPortion,
       els.inputPortionOther,
+      els.btnMixedFillRemaining,
+      els.btnMixedReset,
+      els.mixedCustomPortionVal,
+      els.btnMixedCustomMinus,
+      els.mixedCustomPortionQty,
+      els.btnMixedCustomPlus,
       els.inputLocationOther,
       els.inputNeedsOther,
       els.inputDrinkOther,
@@ -756,7 +833,7 @@
 
     document
       .querySelectorAll(
-        '#mealDetailsCard .choice-btn, #drinkDetailsCard .choice-btn, #utensilQuickChips .chip-mini, #step3SnackChips .chip-mini, #drinkQtyList button, #drinkQtyList input, .identity-row-wrap .combo-toggle'
+        '#mealDetailsCard .choice-btn, #mixedPortionRows button, #mixedPortionRows input, #drinkDetailsCard .choice-btn, #utensilQuickChips .chip-mini, #step3SnackChips .chip-mini, #drinkQtyList button, #drinkQtyList input, .identity-row-wrap .combo-toggle'
       )
       .forEach((el) => {
         el.disabled = state.isLocked;
@@ -1354,6 +1431,275 @@
     });
   }
 
+  // ==================== 方案 B：同餐混搭不同份量引擎與防呆 ====================
+  function getStandardNumericPortions() {
+    return getNormalizedPortionOptions().filter((x) => x !== '其他');
+  }
+
+  function resetMixedPortions() {
+    state.mixedPortionMode = false;
+    state.mixedPortions = {};
+    state.mixedCustomPortion = { spec: '', qty: 0 };
+    if (els.mixedCustomPortionVal) els.mixedCustomPortionVal.value = '';
+    if (els.mixedCustomPortionQty) els.mixedCustomPortionQty.value = '0';
+  }
+
+  /**
+   * 整理目前混搭份量清單（若自訂數字與標準餐量重複則自動合併）
+   */
+  function getMixedPortionEntries() {
+    const stdKeys = getStandardNumericPortions();
+    const mergedMap = new Map();
+
+    stdKeys.forEach((pKey) => {
+      const q = Math.max(0, parseInt(state.mixedPortions[pKey], 10) || 0);
+      if (q > 0) mergedMap.set(pKey, (mergedMap.get(pKey) || 0) + q);
+    });
+
+    const customQty = Math.max(0, parseInt(state.mixedCustomPortion.qty, 10) || 0);
+    const rawSpec = String(state.mixedCustomPortion.spec || '').trim();
+    let hasInvalidCustomSpec = false;
+
+    if (customQty > 0) {
+      const num = Number(rawSpec.replace(/[Bb]$/i, '').trim());
+      if (!rawSpec || isNaN(num) || num <= 0) {
+        hasInvalidCustomSpec = true;
+      } else {
+        const normSpec = normalizePortionStr(rawSpec);
+        mergedMap.set(normSpec, (mergedMap.get(normSpec) || 0) + customQty);
+      }
+    }
+
+    const entries = Array.from(mergedMap.entries())
+      .map(([portion, count]) => ({ portion, count }))
+      .sort((a, b) => Number(a.portion) - Number(b.portion));
+
+    let totalAllocated = entries.reduce((acc, e) => acc + e.count, 0);
+    if (hasInvalidCustomSpec) totalAllocated += customQty;
+
+    return { entries, totalAllocated, hasInvalidCustomSpec };
+  }
+
+  function renderMixedPortionSection() {
+    const isEditingSingle = Boolean(state.editingRecordId && !state.forceNewBatch);
+    if (isEditingSingle && state.mixedPortionMode) {
+      resetMixedPortions();
+    }
+
+    const mealCount = parser.parseNames(els.inputMealNames.value).length;
+    els.btnToggleMixedPortion.classList.toggle('active', state.mixedPortionMode);
+    els.btnToggleMixedPortion.textContent = state.mixedPortionMode ? '↩ 切回單一餐量' : '🔀 同餐有不同份量？';
+    els.singlePortionWrap.classList.toggle('hidden', state.mixedPortionMode);
+    els.mixedPortionPanel.classList.toggle('hidden', !state.mixedPortionMode);
+
+    if (!state.mixedPortionMode) return;
+
+    const { totalAllocated, hasInvalidCustomSpec } = getMixedPortionEntries();
+    const diff = mealCount - totalAllocated;
+
+    els.mixedStatusBar.classList.remove('status-ok', 'status-under', 'status-over');
+    if (hasInvalidCustomSpec) {
+      els.mixedStatusBar.classList.add('status-over');
+      els.mixedStatusText.textContent = `⚠️ 請填寫「其他餐量」的大於 0 數字（已分配 ${totalAllocated} / ${mealCount} 人）`;
+    } else if (diff === 0 && mealCount > 0) {
+      els.mixedStatusBar.classList.add('status-ok');
+      els.mixedStatusText.textContent = `✅ 已完整分配 ${totalAllocated} / ${mealCount} 人`;
+    } else if (diff > 0) {
+      els.mixedStatusBar.classList.add('status-under');
+      els.mixedStatusText.textContent = `本次用餐 ${mealCount} 人 ｜ 已分配 ${totalAllocated} 人（尚餘 ${diff} 人未分配）`;
+    } else {
+      els.mixedStatusBar.classList.add('status-over');
+      els.mixedStatusText.textContent = `⚠️ 超出人數！本次用餐 ${mealCount} 人，已分配 ${totalAllocated} 人（多了 ${Math.abs(diff)} 人）`;
+    }
+
+    const stdKeys = getStandardNumericPortions();
+    els.mixedPortionRows.innerHTML = '';
+    stdKeys.forEach((pKey) => {
+      const qty = Math.max(0, parseInt(state.mixedPortions[pKey], 10) || 0);
+      const row = document.createElement('div');
+      row.className = `mixed-portion-row ${qty > 0 ? 'has-qty' : ''}`;
+
+      const specEl = document.createElement('div');
+      specEl.className = 'mixed-portion-spec';
+      specEl.textContent = `餐量 ${pKey}`;
+
+      const stepper = document.createElement('div');
+      stepper.className = 'qty-stepper';
+
+      const minusBtn = document.createElement('button');
+      minusBtn.type = 'button';
+      minusBtn.className = 'qty-btn';
+      minusBtn.textContent = '−';
+      minusBtn.disabled = state.isLocked;
+      minusBtn.addEventListener('click', () => {
+        state.mixedPortions[pKey] = Math.max(0, qty - 1);
+        renderMixedPortionSection();
+      });
+
+      const qtyInput = document.createElement('input');
+      qtyInput.type = 'number';
+      qtyInput.className = 'qty-input';
+      qtyInput.min = '0';
+      qtyInput.step = '1';
+      qtyInput.value = String(qty);
+      qtyInput.disabled = state.isLocked;
+      qtyInput.addEventListener('change', () => {
+        state.mixedPortions[pKey] = Math.max(0, parseInt(qtyInput.value, 10) || 0);
+        renderMixedPortionSection();
+      });
+
+      const unitSpan = document.createElement('span');
+      unitSpan.className = 'qty-unit';
+      unitSpan.textContent = '人';
+
+      const plusBtn = document.createElement('button');
+      plusBtn.type = 'button';
+      plusBtn.className = 'qty-btn';
+      plusBtn.textContent = '＋';
+      plusBtn.disabled = state.isLocked;
+      plusBtn.addEventListener('click', () => {
+        state.mixedPortions[pKey] = qty + 1;
+        renderMixedPortionSection();
+      });
+
+      stepper.append(minusBtn, qtyInput, unitSpan, plusBtn);
+      row.append(specEl, stepper);
+      els.mixedPortionRows.appendChild(row);
+    });
+
+    els.mixedCustomPortionVal.value = state.mixedCustomPortion.spec || '';
+    els.mixedCustomPortionQty.value = String(state.mixedCustomPortion.qty || 0);
+  }
+
+  function toggleMixedPortionMode() {
+    if (state.isLocked) return;
+    if (!state.mixedPortionMode) {
+      if (state.editingRecordId && !state.forceNewBatch) {
+        showToast('編輯既有單筆紀錄時不支援混搭拆筆；若要重配多種份量，請點「＋ 同日新增另一筆」或刪除後重新填報', 'warn');
+        return;
+      }
+      const mealCount = parser.parseNames(els.inputMealNames.value).length;
+      if (mealCount <= 1) {
+        showToast('本次僅 1 人用餐，直接點選單一餐量即可', 'info');
+        return;
+      }
+      state.mixedPortionMode = true;
+    } else {
+      state.mixedPortionMode = false;
+    }
+    renderMixedPortionSection();
+  }
+
+  // ==================== 方案 A：續報模式提示與重複餐別防呆 ====================
+  function renderContinueMealBanner() {
+    const show = Boolean(state.continueMealMode && state.continueMealMeta);
+    els.continueMealBanner.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const meta = state.continueMealMeta;
+    els.continueMealTitle.textContent = `續報模式：已保留「${meta.group}」名單`;
+    els.continueMealText.textContent = meta.crossedDay
+      ? `剛才已送出「${meta.fromMealType}」，系統已自動切換至隔天（${meta.targetDateSlash}）並預選「${meta.targetMealType}」。若名單有異動可直接增刪，確認後按「下一步」即可。`
+      : `剛才已送出「${meta.fromMealType}」，餐別已自動預切換為「${meta.targetMealType}」（避免重複報到上一餐）。若名單有異動可直接增刪，確認後按「下一步」即可。`;
+  }
+
+  function clearContinueMealMode() {
+    state.continueMealMode = false;
+    state.continueMealMeta = null;
+    renderContinueMealBanner();
+  }
+
+  function getDuplicateMealMatches() {
+    if (state.skipMealStep || !state.selectedMealType) return [];
+    // 僅在「新增模式 / 續報模式」時檢查是否與同日既有餐別重複（編輯既有紀錄本身不算重複）
+    const isEditingExisting = Boolean(state.editingRecordId && !state.forceNewBatch);
+    if (isEditingExisting) return [];
+    return (state.lookupMatches || []).filter(
+      (r) => r.mealType === state.selectedMealType && Number(r.mealCount || 0) > 0
+    );
+  }
+
+  function updateDuplicateMealBanner() {
+    const dups = getDuplicateMealMatches();
+    const show = !state.isLocked && dups.length > 0;
+    els.duplicateMealBanner.classList.toggle('hidden', !show);
+    if (!show) return;
+
+    const group = els.inputGroup.value.trim() || '本組';
+    const dateSlash = cfg.toSlashDate(els.inputDate.value);
+    const totalPrev = dups.reduce((acc, r) => acc + Number(r.mealCount || 0), 0);
+    els.duplicateMealBannerText.textContent = `「${group}」於 ${dateSlash} 已有 ${dups.length} 筆「${state.selectedMealType}」回報（共 ${totalPrev} 人）。若要改報其他餐別請直接切換上方按鈕；若確定要同餐別再加報一筆則可繼續。`;
+  }
+
+  function startContinueNextMeal() {
+    const snap = state.lastSavedReportSnapshot;
+    if (!snap) {
+      closeSaveSuccessModal();
+      return;
+    }
+
+    const next = getNextMealSuggestion(snap.mealType, snap.dateDash);
+    closeSaveSuccessModal();
+
+    els.inputApplicant.value = snap.applicant;
+    els.inputGroup.value = snap.group;
+    els.inputDate.value = next.dateDash;
+    els.inputIdentity.value = snap.identity || '義工';
+    els.inputIdentityOther.value = snap.identityOther || '';
+    // 保留上一筆用餐名單供快速增刪；不用餐名單刻意清空避免跨餐重複統計
+    els.inputMealNames.value = snap.mealNames || '';
+    els.inputNoMealNames.value = '';
+
+    state.editingRecordId = '';
+    state.editingUpdatedAt = '';
+    state.forceNewBatch = true;
+
+    state.selectedMealType = next.mealType;
+    state.selectedPortion = '1';
+    els.inputPortionOther.value = '';
+    resetMixedPortions();
+    state.selectedLocation = '義工教室';
+    els.inputLocationOther.value = '';
+    state.selectedNeeds.clear();
+    els.inputNeedsOther.value = '';
+
+    state.step3Tea.pickupTime = '';
+    state.step3Tea.selectedDrinks.clear();
+    state.step3Tea.drinkMeta = {};
+    state.step3Tea.snackCount = 0;
+    els.inputDrinkOther.value = '';
+    els.inputStep3Snack.value = '0';
+
+    els.inputUtensils.value = '';
+    els.inputNotes.value = '';
+    els.inputNotesStep3.value = '';
+
+    state.continueMealMode = true;
+    state.continueMealMeta = {
+      group: snap.group,
+      fromMealType: snap.mealType || '上一餐',
+      targetMealType: next.mealType,
+      targetDateSlash: cfg.toSlashDate(next.dateDash),
+      crossedDay: next.crossedDay
+    };
+
+    applyDateLockState();
+    renderContinueMealBanner();
+    renderAllOptionGroups();
+    updateNamePreviews();
+    handleApplicantChanged(snap.applicant, true, false);
+    clearTimeout(lookupTimer);
+    goToStep(1);
+    performLookup('', true);
+
+    showToast(
+      next.crossedDay
+        ? `已帶入「${snap.group}」名單並切換至隔天早齋！`
+        : `已帶入「${snap.group}」名單，餐別已預切換為「${next.mealType}」！`,
+      'info'
+    );
+  }
+
   function renderAllOptionGroups() {
     const lists = state.lists;
     const portionOpts = getNormalizedPortionOptions();
@@ -1362,10 +1708,11 @@
 
     renderSingleButtonGroup(els.groupMealType, lists['餐別'], state.selectedMealType, state.isLocked, (val) => {
       state.selectedMealType = val;
-      if (!state.forceNewBatch && state.lookupMatches.length > 0) {
+      if (!state.forceNewBatch && !state.continueMealMode && state.lookupMatches.length > 0) {
         const matched = state.lookupMatches.find((r) => r.mealType === val);
         if (matched) applyRecordToForm(matched);
       }
+      updateDuplicateMealBanner();
     });
 
     renderSingleButtonGroup(els.groupPortion, portionOpts, state.selectedPortion, state.isLocked, (val) => {
@@ -1373,6 +1720,9 @@
       syncOtherInputsVisibility();
       if (val === '其他') els.inputPortionOther.focus();
     });
+
+    renderMixedPortionSection();
+    updateDuplicateMealBanner();
 
     renderSingleButtonGroup(els.groupLocation, locationOpts, state.selectedLocation, state.isLocked, (val) => {
       state.selectedLocation = val;
@@ -1459,7 +1809,9 @@
       state.editingRecordId = '';
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
+      clearContinueMealMode();
       els.lookupBox.classList.add('hidden');
+      updateDuplicateMealBanner();
     }
 
     if (groups.length > 0) {
@@ -1481,10 +1833,10 @@
 
   function scheduleLookup() {
     clearTimeout(lookupTimer);
-    lookupTimer = setTimeout(() => performLookup(), 260);
+    lookupTimer = setTimeout(() => performLookup('', state.continueMealMode), 260);
   }
 
-  async function performLookup(preferredRecordId = '') {
+  async function performLookup(preferredRecordId = '', preserveForm = false) {
     const applicant = els.inputApplicant.value.trim();
     const group = els.inputGroup.value.trim();
     const dateVal = els.inputDate.value;
@@ -1495,12 +1847,24 @@
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
       els.lookupBox.classList.add('hidden');
+      updateDuplicateMealBanner();
       return;
     }
 
     try {
       const res = await api.lookupRecords(applicant, group, dateVal);
       state.lookupMatches = res.records || [];
+
+      if (preserveForm) {
+        // 續報模式下只更新同日既有紀錄列表供防呆檢查，絕不覆蓋已帶入的名單與預切換餐別
+        state.forceNewBatch = true;
+        state.editingRecordId = '';
+        state.editingUpdatedAt = '';
+        renderLookupBox();
+        updateDuplicateMealBanner();
+        return;
+      }
+
       state.forceNewBatch = false;
 
       if (state.lookupMatches.length > 0) {
@@ -1514,6 +1878,7 @@
         state.editingUpdatedAt = '';
       }
       renderLookupBox();
+      updateDuplicateMealBanner();
     } catch (err) {
       if (err && err.versionMismatch) return;
       showToast(`查詢既有紀錄失敗：${err.message}`, 'error');
@@ -1524,6 +1889,8 @@
     state.editingRecordId = rec.id || '';
     state.editingUpdatedAt = rec.updatedAt || '';
     state.forceNewBatch = false;
+    clearContinueMealMode();
+    resetMixedPortions();
 
     els.inputMealNames.value = rec.mealNames || '';
     els.inputNoMealNames.value = rec.noMealNames || '';
@@ -1613,6 +1980,8 @@
     state.selectedMealType = '午齋';
     state.selectedPortion = '1';
     els.inputPortionOther.value = '';
+    resetMixedPortions();
+    clearContinueMealMode();
     state.selectedLocation = '義工教室';
     els.inputLocationOther.value = '';
     state.selectedNeeds.clear();
@@ -1705,6 +2074,8 @@
     if (step === 2) {
       const cnt = parser.parseNames(els.inputMealNames.value).length;
       els.step2MealCountHint.textContent = `本次用餐人數：${cnt} 人`;
+      renderMixedPortionSection();
+      updateDuplicateMealBanner();
     }
 
     if (step === 3) {
@@ -1760,18 +2131,44 @@
       showToast('請選擇「餐別」', 'warn');
       return false;
     }
-    if (!state.selectedPortion) {
-      showToast('請選擇「餐量規格」', 'warn');
-      return false;
-    }
-    if (state.selectedPortion === '其他') {
-      const pNum = Number(els.inputPortionOther.value.trim());
-      if (!els.inputPortionOther.value.trim() || isNaN(pNum) || pNum <= 0) {
-        els.inputPortionOther.focus();
-        showToast('選擇「餐量：其他」時，請輸入大於 0 的數字（必填）', 'warn');
+
+    if (state.mixedPortionMode) {
+      const mealCount = parser.parseNames(els.inputMealNames.value).length;
+      const mixed = getMixedPortionEntries();
+      if (mixed.hasInvalidCustomSpec) {
+        els.mixedCustomPortionVal.focus();
+        showToast('您填寫了「其他餐量」人數，請先輸入大於 0 的餐量數字（例如 0.8 或 2.5）', 'warn');
         return false;
       }
+      if (mixed.entries.length === 0) {
+        showToast('已開啟「同餐混搭不同份量」，請分配各餐量人數（或點右上角切回單一餐量）', 'warn');
+        return false;
+      }
+      if (mixed.totalAllocated !== mealCount) {
+        const diff = mealCount - mixed.totalAllocated;
+        showToast(
+          diff > 0
+            ? `混搭餐量目前共 ${mixed.totalAllocated} 人，尚有 ${diff} 人未分配，請調整至與用餐人數（${mealCount} 人）一致`
+            : `混搭餐量目前共 ${mixed.totalAllocated} 人，超出用餐人數 ${Math.abs(diff)} 人，請調整至與用餐人數（${mealCount} 人）一致`,
+          'warn'
+        );
+        return false;
+      }
+    } else {
+      if (!state.selectedPortion) {
+        showToast('請選擇「餐量規格」', 'warn');
+        return false;
+      }
+      if (state.selectedPortion === '其他') {
+        const pNum = Number(els.inputPortionOther.value.trim());
+        if (!els.inputPortionOther.value.trim() || isNaN(pNum) || pNum <= 0) {
+          els.inputPortionOther.focus();
+          showToast('選擇「餐量：其他」時，請輸入大於 0 的數字（必填）', 'warn');
+          return false;
+        }
+      }
     }
+
     if (!state.selectedLocation) {
       showToast('請選擇「送餐地點」', 'warn');
       return false;
@@ -1824,6 +2221,24 @@
     } else {
       els.duplicateWarning.classList.add('hidden');
     }
+
+    // 防呆檢查：若開啟混搭餐量，步驟 4 增刪名單導致人數與混搭合計不符時立即阻擋
+    let isMixedMismatch = false;
+    if (state.mixedPortionMode && state.confirmMealNames.length > 0) {
+      const mixed = getMixedPortionEntries();
+      if (mixed.hasInvalidCustomSpec || mixed.totalAllocated !== state.confirmMealNames.length) {
+        isMixedMismatch = true;
+        els.mixedMismatchWarning.classList.remove('hidden');
+        els.mixedMismatchWarningText.textContent = mixed.hasInvalidCustomSpec
+          ? '步驟 2「其他餐量」尚未填入有效數字，請返回步驟 2 補填。'
+          : `目前用餐名單共 ${state.confirmMealNames.length} 人，但步驟 2 混搭餐量總計 ${mixed.totalAllocated} 人（相差 ${Math.abs(state.confirmMealNames.length - mixed.totalAllocated)} 人）。請先回步驟 2 調整一致後再儲存。`;
+      } else {
+        els.mixedMismatchWarning.classList.add('hidden');
+      }
+    } else {
+      els.mixedMismatchWarning.classList.add('hidden');
+    }
+    els.btnSaveReport.disabled = state.isLocked || isMixedMismatch;
 
     renderEditablePersonList(els.confirmMealList, state.confirmMealNames, 'meal', dupSet);
     renderEditablePersonList(els.confirmNoMealList, state.confirmNoMealNames, 'nomeal', dupSet);
@@ -1912,6 +2327,22 @@
 
     const hasMeal = state.confirmMealNames.length > 0;
     const teaInfo = serializeTeaState(state.step3Tea, els.inputDrinkOther);
+    let portionSummaryText = '—';
+    if (hasMeal) {
+      if (state.mixedPortionMode) {
+        const mixed = getMixedPortionEntries();
+        if (mixed.entries.length > 1) {
+          portionSummaryText = `${mixed.entries.map((e) => `${e.portion} × ${e.count}份`).join('、')}（自動拆 ${mixed.entries.length} 筆寫入，共用地點與備註）`;
+        } else if (mixed.entries.length === 1) {
+          portionSummaryText = `${mixed.entries[0].portion} × ${mixed.entries[0].count} 份`;
+        } else {
+          portionSummaryText = '（尚未分配份數）';
+        }
+      } else {
+        portionSummaryText = `${resolvePortionValue()} × ${state.confirmMealNames.length} 份`;
+      }
+    }
+
     const items = [
       ['日期', `${slashDate} (${wk})`],
       ['申請人', els.inputApplicant.value.trim()],
@@ -1920,7 +2351,7 @@
       ['用餐人數', hasMeal ? `${state.confirmMealNames.length} 人` : '0 人（不用餐）'],
       ['不用餐人數', `${state.confirmNoMealNames.length} 人`],
       ['餐別', hasMeal ? state.selectedMealType || '（未選）' : '不用餐（略過）'],
-      ['餐量規格', hasMeal ? `${resolvePortionValue()} × ${state.confirmMealNames.length} 份` : '—'],
+      ['餐量規格', portionSummaryText],
       ['送餐地點', hasMeal ? resolveLocationValue() || '（未選）' : '—'],
       ['用餐需求', hasMeal ? resolveNeedsValue() || '無' : '—'],
       ['餐具需求', hasMeal ? els.inputUtensils.value.trim() || '無' : '—'],
@@ -1953,6 +2384,7 @@
     }
 
     const hasMeal = cleanMeal.length > 0;
+    let mixedEntries = [];
     if (hasMeal) {
       state.skipMealStep = false;
       if (!state.selectedMealType || !resolveLocationValue()) {
@@ -1960,24 +2392,44 @@
         goToStep(2);
         return showToast('您有新增用餐人員，請先補選「餐別」與「送餐地點」', 'warn');
       }
+      if (state.mixedPortionMode) {
+        const mixed = getMixedPortionEntries();
+        if (mixed.hasInvalidCustomSpec || mixed.entries.length === 0 || mixed.totalAllocated !== cleanMeal.length) {
+          syncConfirmNamesBackToStep1();
+          goToStep(2);
+          return showToast(
+            `混搭餐量人數（${mixed.totalAllocated} 人）與目前用餐名單（${cleanMeal.length} 人）不符，請先調整一致`,
+            'warn'
+          );
+        }
+        mixedEntries = mixed.entries;
+      }
+    }
+
+    // 防呆確認：若為新增／續報模式且同日同組同餐別已存在，跳出二次確認避免手滑重複報同一餐
+    if (hasMeal) {
+      const dupMatches = getDuplicateMealMatches();
+      if (dupMatches.length > 0) {
+        const prevCount = dupMatches.reduce((acc, r) => acc + Number(r.mealCount || 0), 0);
+        const confirmDup = window.confirm(
+          `【防呆確認】\n「${els.inputGroup.value.trim()}」在 ${cfg.toSlashDate(els.inputDate.value)} 已有 ${dupMatches.length} 筆「${state.selectedMealType}」回報（共 ${prevCount} 人）。\n\n確定要再新增一筆「${state.selectedMealType}」嗎？\n（若原本是要改報其他餐別，請按「取消」並回步驟 2 切換餐別）`
+        );
+        if (!confirmDup) {
+          showToast('已取消送出，您可回步驟 2 確認餐別', 'info');
+          return;
+        }
+      }
     }
 
     const teaData = serializeTeaState(state.step3Tea, els.inputDrinkOther);
-    const record = {
-      id: state.forceNewBatch ? '' : state.editingRecordId,
+    const commonBase = {
       applicant: els.inputApplicant.value.trim(),
       group: els.inputGroup.value.trim(),
       date: cfg.toSlashDate(els.inputDate.value),
-      noMealNames: parser.joinNames(cleanNoMeal),
-      noMealCount: cleanNoMeal.length,
-      mealNames: parser.joinNames(cleanMeal),
-      mealCount: cleanMeal.length,
       identity: resolveIdentityValue(),
       mealType: hasMeal ? state.selectedMealType : '不用餐',
-      portion: hasMeal ? resolvePortionValue() : '',
       needs: hasMeal ? resolveNeedsValue() : '',
       location: hasMeal ? resolveLocationValue() : '',
-      drink: teaData.combinedSummary,
       utensils: hasMeal ? els.inputUtensils.value.trim() : '',
       notes: els.inputNotes.value.trim()
     };
@@ -1989,14 +2441,87 @@
       temperature: teaData.temperature,
       totalB: teaData.totalB,
       snackCount: teaData.snackCount,
-      notes: record.notes
+      notes: commonBase.notes
     };
 
+    // 保留本筆快照供存檔後「➕ 同組續報下一餐」使用
+    const savedSnapshot = {
+      applicant: commonBase.applicant,
+      group: commonBase.group,
+      dateDash: els.inputDate.value,
+      identity: els.inputIdentity.value.trim() || '義工',
+      identityOther: els.inputIdentityOther.value.trim(),
+      mealNames: parser.joinNames(cleanMeal),
+      mealType: commonBase.mealType
+    };
+
+    const isMultiSplit = hasMeal && state.mixedPortionMode && mixedEntries.length > 1;
+    const batches = [];
+
+    if (isMultiSplit) {
+      let offset = 0;
+      mixedEntries.forEach((entry, idx) => {
+        const slice = cleanMeal.slice(offset, offset + entry.count);
+        offset += entry.count;
+        batches.push({
+          record: {
+            ...commonBase,
+            id: '',
+            mealNames: parser.joinNames(slice),
+            mealCount: slice.length,
+            portion: entry.portion,
+            // 防呆：不用餐名單與茶水只掛在第 1 筆，避免多筆拆單時重複計算
+            noMealNames: idx === 0 ? parser.joinNames(cleanNoMeal) : '',
+            noMealCount: idx === 0 ? cleanNoMeal.length : 0,
+            drink: idx === 0 ? teaData.combinedSummary : ''
+          },
+          forceNew: true,
+          teaSync: idx === 0 ? teaSyncPayload : null
+        });
+      });
+    } else {
+      const singlePortion = hasMeal
+        ? (state.mixedPortionMode && mixedEntries.length === 1 ? mixedEntries[0].portion : resolvePortionValue())
+        : '';
+      batches.push({
+        record: {
+          ...commonBase,
+          id: state.forceNewBatch ? '' : state.editingRecordId,
+          mealNames: parser.joinNames(cleanMeal),
+          mealCount: cleanMeal.length,
+          portion: singlePortion,
+          noMealNames: parser.joinNames(cleanNoMeal),
+          noMealCount: cleanNoMeal.length,
+          drink: teaData.combinedSummary
+        },
+        forceNew: state.forceNewBatch,
+        teaSync: teaSyncPayload
+      });
+    }
+
     setLoading(true, api.isCloudMode() ? '正在儲存至後台...' : '正在儲存至本機暫存...');
+    let lastRes = null;
     try {
-      const res = await api.saveRecord(record, state.forceNewBatch, teaSyncPayload);
-      localStorage.setItem(cfg.STORAGE_KEYS.LAST_APPLICANT, record.applicant);
+      for (let i = 0; i < batches.length; i++) {
+        if (batches.length > 1) {
+          setLoading(true, `正在寫入第 ${i + 1} / ${batches.length} 筆混搭餐量...`);
+        }
+        try {
+          lastRes = await api.saveRecord(batches[i].record, batches[i].forceNew, batches[i].teaSync);
+        } catch (batchErr) {
+          if (batchErr && batchErr.versionMismatch) return;
+          if (i > 0) {
+            state.queryContext.dirty = true;
+            showToast(`已寫入前 ${i} / ${batches.length} 筆，第 ${i + 1} 筆失敗：${batchErr.message}`, 'error');
+            return;
+          }
+          throw batchErr;
+        }
+      }
+
+      localStorage.setItem(cfg.STORAGE_KEYS.LAST_APPLICANT, commonBase.applicant);
       state.queryContext.dirty = true;
+      state.lastSavedReportSnapshot = savedSnapshot;
 
       // 儲存成功後清空回報欄位（僅保留申請人與日期），返回步驟 1 並跳出成功視窗
       resetMealFormKeepApplicant(true);
@@ -2006,19 +2531,32 @@
       }
       goToStep(1);
 
+      const portionSummaryLine = isMultiSplit
+        ? `混搭餐量（自動拆 ${batches.length} 筆寫入）：${mixedEntries.map((e) => `${e.portion}×${e.count}份`).join('、')}`
+        : `用餐：${cleanMeal.length} 人（${commonBase.mealType}${batches[0].record.portion ? ` · 餐量 ${batches[0].record.portion}` : ''}）　｜　不用餐：${cleanNoMeal.length} 人`;
+
       const metaLines = [
-        `日期：${record.date}　｜　組別：${record.group}`,
-        `用餐：${record.mealCount} 人（${record.mealType}${record.portion ? ` · 餐量 ${record.portion}` : ''}）　｜　不用餐：${record.noMealCount} 人`,
+        `日期：${commonBase.date}　｜　組別：${commonBase.group}`,
+        portionSummaryLine,
+        isMultiSplit && cleanNoMeal.length > 0 ? `不用餐：${cleanNoMeal.length} 人` : '',
+        commonBase.notes ? `備註（已套用至本餐所有份量）：${commonBase.notes}` : '',
         teaData.hasData ? `茶水點心（已同步至後台「茶水申請」）：${teaData.combinedSummary}` : '',
-        `最後異動時間：${res.updatedAt}`
+        `最後異動時間：${lastRes ? lastRes.updatedAt : ''}`
       ].filter(Boolean);
 
+      const nextSuggest = getNextMealSuggestion(savedSnapshot.mealType, savedSnapshot.dateDash);
+      const continueLabel = cleanMeal.length > 0
+        ? `➕ 同組續報下一餐（預設帶入${nextSuggest.label}與名單）`
+        : `➕ 同組續報下一餐（保留「${savedSnapshot.group}」）`;
+
       showSaveSuccessModal({
-        title: res.savedLocally ? '已暫存於本機！' : '已儲存成功！',
-        message: res.savedLocally
-          ? '目前為本機暫存模式，表單欄位已清空（保留申請人），可繼續輸入下一筆。'
-          : '資料已寫入後台，表單欄位已清空（僅保留申請人），您可以直接繼續輸入下一筆！',
-        metaLines
+        title: lastRes && lastRes.savedLocally ? '已暫存於本機！' : '已儲存成功！',
+        message: lastRes && lastRes.savedLocally
+          ? '目前為本機暫存模式，欄位已清空。您可點上方續報同組下一餐，或清空填下一組。'
+          : '資料已寫入後台！若同組還要報下一餐，可直接點上方「同組續報下一餐」省去重貼名單。',
+        metaLines,
+        showContinueMeal: true,
+        continueBtnLabel: continueLabel
       });
     } catch (err) {
       if (err && err.versionMismatch) return;
@@ -2834,9 +3372,58 @@
     });
 
     // 儲存成功＆連線異常視窗
+    els.continueNextMealBtn.addEventListener('click', startContinueNextMeal);
     els.closeSaveSuccessBtn.addEventListener('click', closeSaveSuccessModal);
     els.saveSuccessModal.addEventListener('click', (e) => {
       if (e.target === els.saveSuccessModal) closeSaveSuccessModal();
+    });
+    els.btnCancelContinueMode.addEventListener('click', () => {
+      resetMealFormKeepApplicant(true);
+      showToast('已取消續報並清空表單', 'info');
+    });
+
+    // 方案 B：混搭餐量控制事件
+    els.btnToggleMixedPortion.addEventListener('click', toggleMixedPortionMode);
+    els.btnMixedFillRemaining.addEventListener('click', () => {
+      if (state.isLocked) return;
+      const mealCount = parser.parseNames(els.inputMealNames.value).length;
+      const mixed = getMixedPortionEntries();
+      const rem = mealCount - mixed.totalAllocated;
+      if (rem <= 0) {
+        showToast('目前已無剩餘未分配人數', 'info');
+        return;
+      }
+      state.mixedPortions['1'] = (parseInt(state.mixedPortions['1'], 10) || 0) + rem;
+      renderMixedPortionSection();
+    });
+    els.btnMixedReset.addEventListener('click', () => {
+      if (state.isLocked) return;
+      state.mixedPortions = {};
+      state.mixedCustomPortion = { spec: '', qty: 0 };
+      renderMixedPortionSection();
+    });
+    els.mixedCustomPortionVal.addEventListener('input', () => {
+      state.mixedCustomPortion.spec = els.mixedCustomPortionVal.value.trim();
+      renderMixedPortionSection();
+    });
+    els.btnMixedCustomMinus.addEventListener('click', () => {
+      if (state.isLocked) return;
+      state.mixedCustomPortion.qty = Math.max(0, (parseInt(state.mixedCustomPortion.qty, 10) || 0) - 1);
+      renderMixedPortionSection();
+    });
+    els.btnMixedCustomPlus.addEventListener('click', () => {
+      if (state.isLocked) return;
+      state.mixedCustomPortion.qty = (parseInt(state.mixedCustomPortion.qty, 10) || 0) + 1;
+      renderMixedPortionSection();
+    });
+    els.mixedCustomPortionQty.addEventListener('change', () => {
+      if (state.isLocked) return;
+      state.mixedCustomPortion.qty = Math.max(0, parseInt(els.mixedCustomPortionQty.value, 10) || 0);
+      renderMixedPortionSection();
+    });
+    els.btnFixMixedPortion.addEventListener('click', () => {
+      syncConfirmNamesBackToStep1();
+      goToStep(2);
     });
     els.closeCloudErrorModalBtn.addEventListener('click', closeCloudErrorModal);
     els.dismissCloudErrorModalBtn.addEventListener('click', closeCloudErrorModal);
@@ -2942,9 +3529,13 @@
     });
     els.btnDateTomorrow.addEventListener('click', () => {
       const today = cfg.getTaipeiNowParts().dateDash;
-      const d = new Date(`${today}T12:00:00+08:00`);
-      d.setDate(d.getDate() + 1);
-      els.inputDate.value = cfg.getTaipeiNowParts(d).dateDash;
+      els.inputDate.value = addDaysToDashDate(today, 1);
+      applyDateLockState();
+      scheduleLookup();
+    });
+    els.btnDateNextDay.addEventListener('click', () => {
+      const base = els.inputDate.value || cfg.getTaipeiNowParts().dateDash;
+      els.inputDate.value = addDaysToDashDate(base, 1);
       applyDateLockState();
       scheduleLookup();
     });

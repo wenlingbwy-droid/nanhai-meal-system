@@ -2,7 +2,7 @@
  * 南海寺用餐回報及統計系統 — 系統設定與時間鎖定規則
  */
 window.AppConfig = (function () {
-  const APP_VERSION = 'v2026.12.25.4';
+  const APP_VERSION = 'v2026.12.25.5';
 
   // 更新重整前草稿暫存有效時間（2 分鐘，還原後立即清除）
   const DRAFT_TTL_MS = 2 * 60 * 1000;
