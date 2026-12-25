@@ -92,6 +92,11 @@
   const els = {
     taipeiClockPill: $('taipeiClockPill'),
     taipeiClockText: $('taipeiClockText'),
+    mobileMenuBtn: $('mobileMenuBtn'),
+    mobileActivePageLabel: $('mobileActivePageLabel'),
+    mobileMenuDrawer: $('mobileMenuDrawer'),
+    closeMobileMenuBtn: $('closeMobileMenuBtn'),
+    appVersionText: $('appVersionText'),
     cloudErrorBanner: $('cloudErrorBanner'),
     cloudErrorDetail: $('cloudErrorDetail'),
     btnRetryCloud: $('btnRetryCloud'),
@@ -128,6 +133,7 @@
 
     lockBanner: $('lockBanner'),
     lockBannerText: $('lockBannerText'),
+    btnLockGoTomorrow: $('btnLockGoTomorrow'),
     lookupBox: $('lookupBox'),
     lookupStatusBadge: $('lookupStatusBadge'),
     lookupTimestampText: $('lookupTimestampText'),
@@ -206,6 +212,7 @@
     teaSelectedWeekday: $('teaSelectedWeekday'),
     teaLockBanner: $('teaLockBanner'),
     teaLockBannerText: $('teaLockBannerText'),
+    btnTeaLockGoTomorrow: $('btnTeaLockGoTomorrow'),
     teaLookupBox: $('teaLookupBox'),
     teaLookupStatusBadge: $('teaLookupStatusBadge'),
     teaLookupTimestampText: $('teaLookupTimestampText'),
@@ -250,6 +257,12 @@
     closePickerSheetBtn: $('closePickerSheetBtn'),
     pickerSheetSearch: $('pickerSheetSearch'),
     pickerSheetList: $('pickerSheetList'),
+
+    recordDetailModal: $('recordDetailModal'),
+    recordDetailModalTitle: $('recordDetailModalTitle'),
+    recordDetailModalBody: $('recordDetailModalBody'),
+    closeRecordDetailBtn: $('closeRecordDetailBtn'),
+    okRecordDetailBtn: $('okRecordDetailBtn'),
 
     saveSuccessModal: $('saveSuccessModal'),
     saveSuccessTitle: $('saveSuccessTitle'),
@@ -365,6 +378,96 @@
     return '常溫';
   }
 
+  function openMobileMenu() {
+    els.mobileMenuDrawer.classList.remove('hidden');
+    els.mobileMenuBtn.setAttribute('aria-expanded', 'true');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeMobileMenu() {
+    els.mobileMenuDrawer.classList.add('hidden');
+    els.mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    document.body.style.overflow = '';
+  }
+
+  function openRecordDetailModal(rec) {
+    const hasMeal = Number(rec.mealCount || 0) > 0;
+    const wk = cfg.getChineseWeekday(rec.date);
+    els.recordDetailModalTitle.textContent = `📋 ${rec.date} (${wk}) ${rec.group} 回報明細（唯讀）`;
+
+    const summaryItems = [
+      ['日期', `${rec.date} (${wk})`],
+      ['申請人', rec.applicant || '—'],
+      ['組別', rec.group || '—'],
+      ['身份', rec.identity || '—'],
+      ['餐別', rec.mealType || (hasMeal ? '午齋' : '不用餐')],
+      ['送餐地點', hasMeal ? rec.location || '—' : '—'],
+      ['餐量 × 份數', hasMeal ? `${normalizePortionStr(rec.portion)} × ${rec.mealCount} 份` : '0 份（不用餐）'],
+      ['不用餐人數', `${rec.noMealCount || 0} 人`],
+      ['用餐需求', rec.needs || '無'],
+      ['餐具需求', rec.utensils || '無'],
+      ['茶水點心', rec.drink || '無'],
+      ['備註', rec.notes || '無'],
+      ['最後異動時間', rec.updatedAt || '—']
+    ];
+
+    const summaryHtml = `<div class="summary-grid">${summaryItems
+      .map(
+        ([k, v]) => `
+        <div class="summary-cell">
+          <div class="s-key">${escapeHtml(k)}</div>
+          <div class="s-val">${escapeHtml(v)}</div>
+        </div>`
+      )
+      .join('')}</div>`;
+
+    const mealNamesBlock = hasMeal
+      ? `<div class="detail-names-block">
+          <h4>🍱 用餐名單（共 ${rec.mealCount} 人）</h4>
+          <p>${escapeHtml(rec.mealNames || '（無名單）')}</p>
+        </div>`
+      : '';
+
+    const noMealNamesBlock =
+      Number(rec.noMealCount || 0) > 0
+        ? `<div class="detail-names-block">
+            <h4>🙌 不用餐名單（共 ${rec.noMealCount} 人）</h4>
+            <p>${escapeHtml(rec.noMealNames || '（無名單）')}</p>
+          </div>`
+        : '';
+
+    els.recordDetailModalBody.innerHTML = summaryHtml + mealNamesBlock + noMealNamesBlock;
+    els.recordDetailModal.classList.remove('hidden');
+  }
+
+  function closeRecordDetailModal() {
+    els.recordDetailModal.classList.add('hidden');
+  }
+
+  /**
+   * 檢查遠端 version.json，避免手機／LINE 瀏覽器更新後仍讀到舊版快取程式
+   */
+  async function checkAppVersionUpdate() {
+    if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return;
+    try {
+      const res = await fetch(`version.json?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const remoteVer = String(data.version || '').trim();
+      if (remoteVer && remoteVer !== cfg.APP_VERSION) {
+        const key = 'nanhai_reloaded_ver';
+        if (sessionStorage.getItem(key) !== remoteVer) {
+          sessionStorage.setItem(key, remoteVer);
+          const url = new URL(window.location.href);
+          url.searchParams.set('v', remoteVer);
+          window.location.replace(url.toString());
+        }
+      }
+    } catch (e) {
+      // 離線或讀取失敗時不阻擋主流程
+    }
+  }
+
   // ==================== 儲存成功＆連線異常彈窗 ====================
   function showSaveSuccessModal({ title, message, metaLines }) {
     els.saveSuccessTitle.textContent = title || '已儲存成功！';
@@ -378,7 +481,7 @@
   }
 
   function showCloudErrorModal(errMsg) {
-    els.cloudErrorModalDesc.textContent = `連線失敗原因：${errMsg || '無法連線至 Google Apps Script'}。請檢查網路連線後重試。`;
+    els.cloudErrorModalDesc.textContent = `連線失敗原因：${errMsg || '無法連線至後台'}。請檢查網路連線後重試。`;
     els.cloudErrorModal.classList.remove('hidden');
   }
 
@@ -494,13 +597,24 @@
     }
   }
 
+  const TAB_LABELS = {
+    report: '📝 入寺/用餐回報',
+    tea: '🍵 茶水點心',
+    vehicle: '🚗 車輛進出',
+    query: '📊 餐點查詢與統計'
+  };
+
   function switchTab(tabName, opts = {}) {
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
+    document.querySelectorAll('.nav-tab, .mobile-nav-item').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tabName);
     });
     document.querySelectorAll('.tab-panel').forEach((sec) => {
       sec.classList.toggle('active', sec.id === `tab-${tabName}`);
     });
+    if (els.mobileActivePageLabel && TAB_LABELS[tabName]) {
+      els.mobileActivePageLabel.textContent = TAB_LABELS[tabName];
+    }
+    closeMobileMenu();
 
     if (tabName === 'tea') {
       // 若茶水頁尚未填寫申請人，沿用瀏覽器紀錄
@@ -1669,7 +1783,7 @@
       notes: record.notes
     };
 
-    setLoading(true, api.isCloudMode() ? '正在儲存至 Google Sheet...' : '正在儲存至本機暫存...');
+    setLoading(true, api.isCloudMode() ? '正在儲存至後台...' : '正在儲存至本機暫存...');
     try {
       const res = await api.saveRecord(record, state.forceNewBatch, teaSyncPayload);
       localStorage.setItem(cfg.STORAGE_KEYS.LAST_APPLICANT, record.applicant);
@@ -1682,7 +1796,7 @@
       const metaLines = [
         `日期：${record.date}　｜　組別：${record.group}`,
         `用餐：${record.mealCount} 人（${record.mealType}${record.portion ? ` · 餐量 ${record.portion}` : ''}）　｜　不用餐：${record.noMealCount} 人`,
-        teaData.hasData ? `茶水點心（已同步至「茶水申請」）：${teaData.combinedSummary}` : '',
+        teaData.hasData ? `茶水點心（已同步至後台「茶水申請」）：${teaData.combinedSummary}` : '',
         `最後異動時間：${res.updatedAt}`
       ].filter(Boolean);
 
@@ -1690,7 +1804,7 @@
         title: res.savedLocally ? '已暫存於本機！' : '已儲存成功！',
         message: res.savedLocally
           ? '目前為本機暫存模式，表單欄位已清空（保留申請人），可繼續輸入下一筆。'
-          : '資料已寫入 Google Sheet，表單欄位已清空（僅保留申請人），您可以直接繼續輸入下一筆！',
+          : '資料已寫入後台，表單欄位已清空（僅保留申請人），您可以直接繼續輸入下一筆！',
         metaLines
       });
     } catch (err) {
@@ -1949,7 +2063,7 @@
       resetTeaFormKeepApplicant(true);
       showSaveSuccessModal({
         title: res.savedLocally ? '已暫存於本機！' : '茶水點心已儲存成功！',
-        message: '申請資料已寫入 Google Sheet「茶水申請」，欄位已清空（保留申請人），可繼續輸入下一筆。',
+        message: '申請資料已寫入後台「茶水申請」，欄位已清空（保留申請人），可繼續輸入下一筆。',
         metaLines: [
           `日期：${record.date}　｜　單位：${record.group}　｜　領取：${record.pickupTime}`,
           `飲料：${record.drinkDetails || '無'}（共 ${record.totalB}B）`,
@@ -2080,14 +2194,14 @@
         .join(' / ');
       const locked = cfg.checkDateLocked(rec.date).locked;
 
-      // 操作欄放在最前面（第 1 欄），手機免右滑直接點選編輯
+      // 欄位順序：操作 | 日期 | 申請人 | 組別 | 餐別 | 送餐地點 | 餐量×份數 | 不用餐 | 特殊餐/餐具/茶水 | 備註 | 最後異動時間
       tr.innerHTML = `
         <td class="col-action-sticky"><button type="button" class="btn btn-sm btn-outline btn-jump-rec">${locked ? '檢視' : '編輯'}</button></td>
         <td>${escapeHtml(rec.date)}</td>
+        <td>${escapeHtml(rec.applicant)}</td>
+        <td><strong>${escapeHtml(rec.group)}</strong></td>
         <td>${escapeHtml(rec.mealType || (rec.mealCount > 0 ? '午齋' : '不用餐'))}</td>
         <td>${escapeHtml(rec.location || '-')}</td>
-        <td><strong>${escapeHtml(rec.group)}</strong></td>
-        <td>${escapeHtml(rec.applicant)}</td>
         <td>${rec.mealCount > 0 ? `<span class="badge-portion">${escapeHtml(normalizePortionStr(rec.portion))} × ${rec.mealCount}</span>` : '-'}</td>
         <td>${rec.noMealCount > 0 ? `${rec.noMealCount} 人` : '-'}</td>
         <td>${escapeHtml(extras || '-')}</td>
@@ -2096,12 +2210,18 @@
       `;
 
       tr.querySelector('.btn-jump-rec').addEventListener('click', async () => {
+        // 若為已鎖定紀錄（檢視），改以專屬唯讀彈窗檢視明細，避免覆蓋或鎖死「入寺/用餐回報」填報畫面
+        if (locked) {
+          openRecordDetailModal(rec);
+          return;
+        }
+
         state.queryContext = {
           active: true,
           scrollY: window.scrollY,
           dirty: false,
           visibleCount: list.length,
-          label: `目前${locked ? '檢視' : '編輯'}：${rec.date} · ${rec.applicant} · ${rec.group}`
+          label: `目前編輯：${rec.date} · ${rec.applicant} · ${rec.group}`
         };
         updateBackToQueryBar();
 
@@ -2277,7 +2397,7 @@
     cloudModalShownForCurrentOutage = false;
     await initDataFromSource();
     if (api.isCloudMode()) {
-      showToast('已重新連線至 Google Sheet！', 'success');
+      showToast('已重新連線至後台！', 'success');
     }
   }
 
@@ -2303,6 +2423,43 @@
       }
     });
 
+    // 手機右上角漢堡選單
+    els.mobileMenuBtn.addEventListener('click', openMobileMenu);
+    els.closeMobileMenuBtn.addEventListener('click', closeMobileMenu);
+    els.mobileMenuDrawer.addEventListener('click', (e) => {
+      if (e.target === els.mobileMenuDrawer) closeMobileMenu();
+    });
+
+    // 唯讀檢視彈窗
+    els.closeRecordDetailBtn.addEventListener('click', closeRecordDetailModal);
+    els.okRecordDetailBtn.addEventListener('click', closeRecordDetailModal);
+    els.recordDetailModal.addEventListener('click', (e) => {
+      if (e.target === els.recordDetailModal) closeRecordDetailModal();
+    });
+
+    // 鎖定橫幅一鍵切換至明天新增資料
+    const getTomorrowDash = () => {
+      const today = cfg.getTaipeiNowParts().dateDash;
+      const d = new Date(`${today}T12:00:00+08:00`);
+      d.setDate(d.getDate() + 1);
+      return cfg.getTaipeiNowParts(d).dateDash;
+    };
+
+    els.btnLockGoTomorrow.addEventListener('click', () => {
+      els.inputDate.value = getTomorrowDash();
+      resetMealFormKeepApplicant(true);
+      applyDateLockState();
+      goToStep(1);
+      showToast('已切換至明天，可直接新增資料', 'info');
+    });
+
+    els.btnTeaLockGoTomorrow.addEventListener('click', () => {
+      els.teaDate.value = getTomorrowDash();
+      resetTeaFormKeepApplicant(true);
+      applyTeaDateLockState();
+      showToast('已切換至明天，可直接新增茶水申請', 'info');
+    });
+
     // 儲存成功＆連線異常視窗
     els.closeSaveSuccessBtn.addEventListener('click', closeSaveSuccessModal);
     els.saveSuccessModal.addEventListener('click', (e) => {
@@ -2317,8 +2474,8 @@
       updateConnectionUI(true);
     });
 
-    // 頁籤導覽
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
+    // 頁籤導覽（含桌面橫列與手機抽屜選單）
+    document.querySelectorAll('.nav-tab, .mobile-nav-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
     document.querySelectorAll('[data-jump-tab]').forEach((btn) => {
@@ -2585,6 +2742,8 @@
   }
 
   async function bootstrap() {
+    if (els.appVersionText) els.appVersionText.textContent = cfg.APP_VERSION;
+    checkAppVersionUpdate();
     bindEvents();
 
     const defaultDate = cfg.getDefaultEditableDashDate();

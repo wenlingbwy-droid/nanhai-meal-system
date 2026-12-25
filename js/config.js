@@ -2,6 +2,8 @@
  * 南海寺用餐回報及統計系統 — 系統設定與時間鎖定規則
  */
 window.AppConfig = (function () {
+  const APP_VERSION = 'v2026.12.25.1';
+
   const STORAGE_KEYS = {
     GAS_URL: 'nanhai_meal_gas_url_v1',
     DEMO_RECORDS: 'nanhai_meal_demo_records_v1',
@@ -157,6 +159,7 @@ window.AppConfig = (function () {
   }
 
   return {
+    APP_VERSION,
     STORAGE_KEYS,
     SPREADSHEET_URL,
     DEFAULT_GAS_URL,

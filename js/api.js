@@ -14,7 +14,7 @@ window.MealAPI = (function () {
 
   function triggerCloudFallback(errMsg) {
     runtimeLocalFallback = true;
-    lastCloudError = errMsg || '無法連線至 Google Apps Script';
+    lastCloudError = errMsg || '無法連線至後台';
     fallbackListeners.forEach((fn) => {
       try { fn(lastCloudError); } catch (e) { /* ignore */ }
     });
@@ -327,9 +327,9 @@ window.MealAPI = (function () {
     try {
       data = await res.json();
     } catch (e) {
-      throw new Error('伺服器回傳格式異常（請確認 Apps Script 存取權限為「所有人」）');
+      throw new Error('後台回傳格式異常（請確認後台存取權限或稍後重試）');
     }
-    if (!data.ok) throw new Error(data.error || 'Google Sheets API 回傳錯誤');
+    if (!data.ok) throw new Error(data.error || '後台 API 回傳錯誤');
     return data;
   }
 
@@ -347,9 +347,9 @@ window.MealAPI = (function () {
     try {
       data = await res.json();
     } catch (e) {
-      throw new Error('伺服器回傳格式異常（請確認 Apps Script 存取權限為「所有人」）');
+      throw new Error('後台回傳格式異常（請確認後台存取權限或稍後重試）');
     }
-    if (!data.ok) throw new Error(data.error || '寫入 Google Sheets 失敗');
+    if (!data.ok) throw new Error(data.error || '寫入後台失敗');
     return data;
   }
 

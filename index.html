@@ -3,30 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>南海寺・入寺／用餐回報及統計系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.1" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js" defer></script>
-  <script src="js/parser.js" defer></script>
-  <script src="js/api.js" defer></script>
-  <script src="js/excel-export.js" defer></script>
-  <script src="js/app.js" defer></script>
+  <script src="js/config.js?v=20261225.1" defer></script>
+  <script src="js/parser.js?v=20261225.1" defer></script>
+  <script src="js/api.js?v=20261225.1" defer></script>
+  <script src="js/excel-export.js?v=20261225.1" defer></script>
+  <script src="js/app.js?v=20261225.1" defer></script>
 </head>
 <body>
   <div class="app-shell">
-    <!-- 頂部品牌與精簡狀態列（已移除連線狀態膠囊與匯出按鈕，保留清爽填報空間） -->
+    <!-- 頂部品牌與精簡狀態列（手機版右上角提供 Menu Icon 展開分頁選單） -->
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">蓮</div>
-          <div class="brand-text">
-            <h1>南海寺・入寺／用餐回報系統</h1>
-            <p>各組護淨每日入寺、用餐、茶水點心回報與報表統計</p>
+        <div class="topbar-brand-row">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">蓮</div>
+            <div class="brand-text">
+              <h1>南海寺・入寺／用餐回報系統</h1>
+              <p>各組護淨每日入寺、用餐、茶水點心回報與報表統計</p>
+            </div>
           </div>
+
+          <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="開啟功能選單" aria-expanded="false">
+            <span class="menu-bars" aria-hidden="true">☰</span>
+          </button>
         </div>
 
         <div class="topbar-actions">
@@ -34,10 +43,11 @@
             <span class="dot"></span>
             <span id="taipeiClockText">台灣時間 --:--:--</span>
           </div>
+          <span class="mobile-active-page" id="mobileActivePageLabel">📝 入寺/用餐回報</span>
         </div>
       </div>
 
-      <!-- 主導覽分頁（依指定順序：入寺/用餐回報、茶水點心、車輛進出、餐點查詢與統計） -->
+      <!-- 桌面版主導覽分頁（手機版自動收合至右上角 Menu Icon 選單） -->
       <nav class="main-nav" aria-label="主要功能選單">
         <div class="main-nav-inner">
           <button type="button" class="nav-tab active" data-tab="report">📝 入寺/用餐回報</button>
@@ -48,11 +58,27 @@
       </nav>
     </header>
 
-    <!-- 雲端連線異常提醒條（關閉提示視窗後仍保留重試入口） -->
+    <!-- 手機版功能選單抽屜（由右上角 Menu Icon 開啟） -->
+    <div class="mobile-menu-backdrop hidden" id="mobileMenuDrawer" role="dialog" aria-modal="true" aria-label="功能選單">
+      <div class="mobile-menu-panel">
+        <div class="mobile-menu-head">
+          <h3>功能選單</h3>
+          <button type="button" class="modal-close" id="closeMobileMenuBtn" aria-label="關閉選單">✕</button>
+        </div>
+        <div class="mobile-menu-list">
+          <button type="button" class="mobile-nav-item active" data-tab="report">📝 入寺/用餐回報</button>
+          <button type="button" class="mobile-nav-item" data-tab="tea">🍵 茶水點心</button>
+          <button type="button" class="mobile-nav-item" data-tab="vehicle">🚗 車輛進出 <span class="soon-tag">預留</span></button>
+          <button type="button" class="mobile-nav-item" data-tab="query">📊 餐點查詢與統計</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 後台連線異常提醒條（關閉提示視窗後仍保留重試入口） -->
     <div class="cloud-error-banner hidden" id="cloudErrorBanner" role="alert">
       <div class="container cloud-error-inner">
         <div class="cloud-error-msg">
-          <strong>⚠️ Google Sheet 連線異常，目前暫以「本機模式」運作</strong>
+          <strong>⚠️ 後台連線異常，目前暫以「本機模式」運作</strong>
           <span id="cloudErrorDetail">資料暫存於本機瀏覽器，網路恢復後請點右側重新連線。</span>
         </div>
         <div class="cloud-error-actions">
@@ -118,7 +144,7 @@
                   <button type="button" class="combo-toggle" aria-label="展開申請人清單">▾</button>
                   <div class="combo-dropdown hidden" id="dropdownApplicant"></div>
                 </div>
-                <div class="field-sub" id="applicantHint">資料來源：Google Sheet「清單」與「申請人清單」</div>
+                <div class="field-sub" id="applicantHint">資料來源：後台「清單」與「申請人清單」</div>
               </div>
 
               <!-- 組別 -->
@@ -176,9 +202,12 @@
             <!-- 當日 07:00 鎖定提示橫幅 -->
             <div class="alert alert-locked hidden" id="lockBanner" role="alert">
               <div class="alert-icon">🔒</div>
-              <div class="alert-body">
-                <strong>該日期已鎖定（僅供檢視）</strong>
-                <p id="lockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除，僅供檢視既有回報資料。</p>
+              <div class="alert-body lock-banner-body">
+                <div>
+                  <strong>該日期已鎖定（僅供檢視）</strong>
+                  <p id="lockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除，僅供檢視既有回報資料。</p>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline" id="btnLockGoTomorrow">📝 切至明天新增資料</button>
               </div>
             </div>
 
@@ -346,7 +375,7 @@
           <div class="card" id="drinkDetailsCard">
             <div class="card-header">
               <h2>步驟 3：茶水與點心需求（選填）</h2>
-              <span class="card-hint">有填寫茶水或點心時，儲存後將自動同步登錄至 Google Sheet「茶水申請」</span>
+              <span class="card-hint">有填寫茶水或點心時，儲存後將自動同步登錄至後台「茶水申請」</span>
             </div>
 
             <!-- 領取時間 -->
@@ -468,7 +497,7 @@
           <div class="action-bar">
             <button type="button" class="btn btn-outline" id="btnStep4Back">← 上一步：茶水點心</button>
             <button type="button" class="btn btn-primary btn-lg" id="btnSaveReport">
-              ✅ 確認無誤，儲存至 Google Sheet
+              ✅ 確認無誤，儲存至後台
             </button>
           </div>
         </div>
@@ -516,7 +545,9 @@
 
             <div class="field-group">
               <label class="field-label required" for="teaDate">訂購日期</label>
-              <input type="date" id="teaDate" class="text-input" />
+              <div class="date-input-wrap">
+                <input type="date" id="teaDate" class="text-input" />
+              </div>
               <div class="quick-date-row">
                 <button type="button" class="chip-mini" id="btnTeaDateToday">今天</button>
                 <button type="button" class="chip-mini" id="btnTeaDateTomorrow">明天</button>
@@ -528,9 +559,12 @@
           <!-- 茶水頁 07:00 鎖定提示 -->
           <div class="alert alert-locked hidden" id="teaLockBanner" role="alert">
             <div class="alert-icon">🔒</div>
-            <div class="alert-body">
-              <strong>該日期已鎖定（僅供檢視）</strong>
-              <p id="teaLockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除。</p>
+            <div class="alert-body lock-banner-body">
+              <div>
+                <strong>該日期已鎖定（僅供檢視）</strong>
+                <p id="teaLockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除。</p>
+              </div>
+              <button type="button" class="btn btn-sm btn-outline" id="btnTeaLockGoTomorrow">🍵 切至明天新增申請</button>
             </div>
           </div>
 
@@ -639,11 +673,15 @@
           <div class="query-toolbar">
             <div class="field-group">
               <label class="field-label" for="queryDateFrom">起始日期</label>
-              <input type="date" id="queryDateFrom" class="text-input" />
+              <div class="date-input-wrap">
+                <input type="date" id="queryDateFrom" class="text-input" />
+              </div>
             </div>
             <div class="field-group">
               <label class="field-label" for="queryDateTo">結束日期</label>
-              <input type="date" id="queryDateTo" class="text-input" />
+              <div class="date-input-wrap">
+                <input type="date" id="queryDateTo" class="text-input" />
+              </div>
             </div>
             <div class="field-group">
               <label class="field-label" for="queryMealType">餐別</label>
@@ -702,10 +740,10 @@
                 <tr>
                   <th class="col-action-sticky">操作</th>
                   <th>日期</th>
+                  <th>申請人</th>
+                  <th>組別</th>
                   <th>餐別</th>
                   <th>送餐地點</th>
-                  <th>組別</th>
-                  <th>申請人</th>
                   <th>餐量×份數</th>
                   <th>不用餐</th>
                   <th>特殊餐 / 餐具 / 茶水</th>
@@ -723,6 +761,11 @@
         </div>
       </section>
     </main>
+
+    <!-- 頁面最下方系統版本（小字呈現） -->
+    <footer class="app-footer">
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.1</span>
+    </footer>
   </div>
 
   <!-- 手機專用底部抽屜選擇器 -->
@@ -746,13 +789,27 @@
     </div>
   </div>
 
+  <!-- 鎖定紀錄唯讀檢視彈窗（檢視過去/鎖定資料時不覆蓋填報畫面，免除畫面鎖死問題） -->
+  <div class="modal-backdrop hidden" id="recordDetailModal" role="dialog" aria-modal="true" aria-labelledby="recordDetailModalTitle">
+    <div class="modal-card modal-detail">
+      <div class="modal-head">
+        <h3 id="recordDetailModalTitle">📋 回報明細檢視（已鎖定唯讀）</h3>
+        <button type="button" class="modal-close" id="closeRecordDetailBtn" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body detail-modal-body" id="recordDetailModalBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-primary" id="okRecordDetailBtn">關閉檢視</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 儲存成功提示視窗 -->
   <div class="modal-backdrop hidden" id="saveSuccessModal" role="dialog" aria-modal="true" aria-labelledby="saveSuccessTitle">
     <div class="modal-card modal-sm">
       <div class="modal-body success-modal-body">
         <div class="success-icon">✅</div>
         <h3 id="saveSuccessTitle">已儲存成功！</h3>
-        <p id="saveSuccessMessage">您的資料已寫入 Google Sheet，表單欄位已清空，可繼續填寫下一筆。</p>
+        <p id="saveSuccessMessage">您的資料已寫入後台，表單欄位已清空，可繼續填寫下一筆。</p>
         <div class="success-meta" id="saveSuccessMeta"></div>
       </div>
       <div class="modal-foot modal-foot-center">
@@ -761,15 +818,15 @@
     </div>
   </div>
 
-  <!-- Google Sheet 連線異常提示視窗 -->
+  <!-- 後台連線異常提示視窗 -->
   <div class="modal-backdrop hidden" id="cloudErrorModal" role="dialog" aria-modal="true" aria-labelledby="cloudErrorModalTitle">
     <div class="modal-card modal-sm">
       <div class="modal-head">
-        <h3 id="cloudErrorModalTitle">⚠️ Google Sheet 連線異常</h3>
+        <h3 id="cloudErrorModalTitle">⚠️ 後台連線異常</h3>
         <button type="button" class="modal-close" id="closeCloudErrorModalBtn" aria-label="關閉">✕</button>
       </div>
       <div class="modal-body">
-        <p class="modal-desc" id="cloudErrorModalDesc">無法連線至 Google Sheet，請確認網路狀態或稍後再試。</p>
+        <p class="modal-desc" id="cloudErrorModalDesc">無法連線至後台，請確認網路狀態或稍後再試。</p>
         <p class="modal-desc">若先按「改用本機暫存」，您仍可先瀏覽畫面，資料會暫存於本機瀏覽器。</p>
       </div>
       <div class="modal-foot">
@@ -790,7 +847,9 @@
         <div class="grid-2">
           <div class="field-group">
             <label class="field-label required" for="exportDate">選擇匯出日期</label>
-            <input type="date" id="exportDate" class="text-input" />
+            <div class="date-input-wrap">
+              <input type="date" id="exportDate" class="text-input" />
+            </div>
           </div>
           <div class="field-group">
             <label class="field-label required" for="exportMealType">餐點餐別</label>
