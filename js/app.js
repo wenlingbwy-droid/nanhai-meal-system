@@ -234,9 +234,20 @@
     btnTeaReset: $('btnTeaReset'),
     btnSaveTea: $('btnSaveTea'),
 
-    // Tab 4: 餐點查詢與統計
+    // Tab 4: 餐點查詢與統計（日期區間選擇器）
     queryDateFrom: $('queryDateFrom'),
     queryDateTo: $('queryDateTo'),
+    queryDateRangeWrap: $('queryDateRangeWrap'),
+    queryDateRangeBtn: $('queryDateRangeBtn'),
+    queryDateRangeText: $('queryDateRangeText'),
+    dateRangePopover: $('dateRangePopover'),
+    drPrevMonth: $('drPrevMonth'),
+    drNextMonth: $('drNextMonth'),
+    drMonthLabel: $('drMonthLabel'),
+    drDaysGrid: $('drDaysGrid'),
+    drSelectionHint: $('drSelectionHint'),
+    drCancelBtn: $('drCancelBtn'),
+    drApplyBtn: $('drApplyBtn'),
     queryMealType: $('queryMealType'),
     queryKeyword: $('queryKeyword'),
     btnRunQuery: $('btnRunQuery'),
@@ -2100,7 +2111,140 @@
     }
   }
 
-  // ==================== Tab 4: 餐點查詢與統計 ====================
+  // ==================== Tab 4: 日期區間選擇器與餐點查詢 ====================
+  const drDraft = {
+    viewYear: 2026,
+    viewMonth: 12,
+    startDash: '',
+    endDash: ''
+  };
+
+  function setQueryDateRange(fromDash, toDash) {
+    let a = cfg.toDashDate(fromDash || cfg.getTaipeiNowParts().dateDash);
+    let b = cfg.toDashDate(toDash || a);
+    if (b < a) [a, b] = [b, a];
+    els.queryDateFrom.value = a;
+    els.queryDateTo.value = b;
+    els.queryDateRangeText.textContent = `${cfg.toSlashDate(a)} ～ ${cfg.toSlashDate(b)}`;
+  }
+
+  function openDateRangePopover() {
+    const curFrom = els.queryDateFrom.value || cfg.getTaipeiNowParts().dateDash;
+    const curTo = els.queryDateTo.value || curFrom;
+    drDraft.startDash = curFrom;
+    drDraft.endDash = curTo;
+    const parts = curFrom.split('-').map(Number);
+    drDraft.viewYear = parts[0] || 2026;
+    drDraft.viewMonth = parts[1] || 1;
+    renderDateRangeCalendar();
+    els.dateRangePopover.classList.remove('hidden');
+    els.queryDateRangeBtn.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeDateRangePopover() {
+    els.dateRangePopover.classList.add('hidden');
+    els.queryDateRangeBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderDateRangeCalendar() {
+    const y = drDraft.viewYear;
+    const m = drDraft.viewMonth;
+    els.drMonthLabel.textContent = `${y}年 ${m}月`;
+
+    const firstDow = new Date(y, m - 1, 1).getDay();
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const todayDash = cfg.getTaipeiNowParts().dateDash;
+
+    els.drDaysGrid.innerHTML = '';
+    for (let i = 0; i < firstDow; i++) {
+      const empty = document.createElement('button');
+      empty.type = 'button';
+      empty.className = 'dr-day empty';
+      empty.disabled = true;
+      els.drDaysGrid.appendChild(empty);
+    }
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dash = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dr-day';
+      btn.textContent = String(day);
+
+      if (dash === todayDash) btn.classList.add('today');
+      if (drDraft.startDash && dash === drDraft.startDash) btn.classList.add('range-start');
+      if (drDraft.endDash && dash === drDraft.endDash) btn.classList.add('range-end');
+      if (drDraft.startDash && drDraft.endDash && dash > drDraft.startDash && dash < drDraft.endDash) {
+        btn.classList.add('in-range');
+      }
+
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!drDraft.startDash || drDraft.endDash) {
+          drDraft.startDash = dash;
+          drDraft.endDash = '';
+        } else if (dash < drDraft.startDash) {
+          drDraft.endDash = drDraft.startDash;
+          drDraft.startDash = dash;
+        } else {
+          drDraft.endDash = dash;
+        }
+        renderDateRangeCalendar();
+      });
+
+      els.drDaysGrid.appendChild(btn);
+    }
+
+    if (drDraft.startDash && drDraft.endDash) {
+      els.drSelectionHint.textContent = `${cfg.toSlashDate(drDraft.startDash)} ～ ${cfg.toSlashDate(drDraft.endDash)}`;
+    } else if (drDraft.startDash) {
+      els.drSelectionHint.textContent = `起 ${cfg.toSlashDate(drDraft.startDash)}，請點結束日`;
+    } else {
+      els.drSelectionHint.textContent = '請點選開始與結束日期';
+    }
+  }
+
+  function applyDateRangePreset(preset) {
+    const todayDash = cfg.getTaipeiNowParts().dateDash;
+    const base = new Date(`${todayDash}T12:00:00+08:00`);
+    const fmt = (dt) => cfg.getTaipeiNowParts(dt).dateDash;
+
+    let from = todayDash;
+    let to = todayDash;
+
+    if (preset === 'tomorrow') {
+      base.setDate(base.getDate() + 1);
+      from = fmt(base);
+      to = from;
+    } else if (preset === 'week') {
+      const dow = base.getDay(); // 0=日..6=六
+      const start = new Date(base);
+      start.setDate(base.getDate() - dow);
+      const end = new Date(start);
+      end.setDate(start.getDate() + 6);
+      from = fmt(start);
+      to = fmt(end);
+    } else if (preset === 'last7') {
+      const start = new Date(base);
+      start.setDate(base.getDate() - 6);
+      from = fmt(start);
+      to = todayDash;
+    } else if (preset === 'month') {
+      const y = base.getFullYear();
+      const m = base.getMonth() + 1;
+      const lastDay = new Date(y, m, 0).getDate();
+      from = `${y}-${String(m).padStart(2, '0')}-01`;
+      to = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
+
+    drDraft.startDash = from;
+    drDraft.endDash = to;
+    const parts = from.split('-').map(Number);
+    drDraft.viewYear = parts[0];
+    drDraft.viewMonth = parts[1];
+    renderDateRangeCalendar();
+  }
+
   async function runQuery() {
     const fromVal = els.queryDateFrom.value;
     const toVal = els.queryDateTo.value || fromVal;
@@ -2405,6 +2549,7 @@
   function bindEvents() {
     document.addEventListener('pointerdown', (e) => {
       if (!e.target.closest('.combobox')) closeAllDesktopDropdowns();
+      if (!e.target.closest('#queryDateRangeWrap')) closeDateRangePopover();
     });
 
     // 手機底部抽屜選擇器
@@ -2721,6 +2866,43 @@
       if (e.key === 'Enter') { e.preventDefault(); addPersonToConfirmList('nomeal'); }
     });
 
+    // 日期區間選擇器事件
+    els.queryDateRangeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (els.dateRangePopover.classList.contains('hidden')) openDateRangePopover();
+      else closeDateRangePopover();
+    });
+    els.drPrevMonth.addEventListener('click', (e) => {
+      e.stopPropagation();
+      drDraft.viewMonth -= 1;
+      if (drDraft.viewMonth < 1) { drDraft.viewMonth = 12; drDraft.viewYear -= 1; }
+      renderDateRangeCalendar();
+    });
+    els.drNextMonth.addEventListener('click', (e) => {
+      e.stopPropagation();
+      drDraft.viewMonth += 1;
+      if (drDraft.viewMonth > 12) { drDraft.viewMonth = 1; drDraft.viewYear += 1; }
+      renderDateRangeCalendar();
+    });
+    els.dateRangePopover.querySelectorAll('[data-dr-preset]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyDateRangePreset(btn.dataset.drPreset);
+      });
+    });
+    els.drCancelBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeDateRangePopover();
+    });
+    els.drApplyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const s = drDraft.startDash || cfg.getTaipeiNowParts().dateDash;
+      const end = drDraft.endDash || s;
+      setQueryDateRange(s, end);
+      closeDateRangePopover();
+      runQuery();
+    });
+
     // 查詢分頁與三合一匯出彈窗
     els.btnRunQuery.addEventListener('click', runQuery);
     els.queryKeyword.addEventListener('input', renderQueryResults);
@@ -2751,8 +2933,7 @@
     els.teaDate.value = defaultDate;
 
     const todayDash = cfg.getTaipeiNowParts().dateDash;
-    els.queryDateFrom.value = todayDash;
-    els.queryDateTo.value = todayDash;
+    setQueryDateRange(todayDash, todayDash);
 
     const lastApp = localStorage.getItem(cfg.STORAGE_KEYS.LAST_APPLICANT);
     if (lastApp) {

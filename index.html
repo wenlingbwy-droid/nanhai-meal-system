@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261225.1" />
+  <link rel="stylesheet" href="css/style.css?v=20261225.2" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261225.1" defer></script>
-  <script src="js/parser.js?v=20261225.1" defer></script>
-  <script src="js/api.js?v=20261225.1" defer></script>
-  <script src="js/excel-export.js?v=20261225.1" defer></script>
-  <script src="js/app.js?v=20261225.1" defer></script>
+  <script src="js/config.js?v=20261225.2" defer></script>
+  <script src="js/parser.js?v=20261225.2" defer></script>
+  <script src="js/api.js?v=20261225.2" defer></script>
+  <script src="js/excel-export.js?v=20261225.2" defer></script>
+  <script src="js/app.js?v=20261225.2" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -671,18 +671,46 @@
           </div>
 
           <div class="query-toolbar">
-            <div class="field-group">
-              <label class="field-label" for="queryDateFrom">起始日期</label>
-              <div class="date-input-wrap">
-                <input type="date" id="queryDateFrom" class="text-input" />
+            <!-- 單一日期區間選擇器（點選直接選擇開始與結束日期） -->
+            <div class="field-group date-range-field">
+              <label class="field-label" for="queryDateRangeBtn">日期區間</label>
+              <input type="hidden" id="queryDateFrom" />
+              <input type="hidden" id="queryDateTo" />
+              <div class="date-range-wrap" id="queryDateRangeWrap">
+                <button type="button" id="queryDateRangeBtn" class="text-input date-range-trigger" aria-haspopup="dialog" aria-expanded="false">
+                  <span id="queryDateRangeText">請選擇日期區間</span>
+                  <span class="dr-icon" aria-hidden="true">📅</span>
+                </button>
+
+                <!-- 日期區間月曆選單（桌面浮層 / 手機置中彈窗） -->
+                <div class="dr-popover hidden" id="dateRangePopover" role="dialog" aria-label="選擇日期區間">
+                  <div class="dr-presets">
+                    <button type="button" class="chip-mini" data-dr-preset="today">今天</button>
+                    <button type="button" class="chip-mini" data-dr-preset="tomorrow">明天</button>
+                    <button type="button" class="chip-mini" data-dr-preset="week">本週</button>
+                    <button type="button" class="chip-mini" data-dr-preset="last7">近 7 天</button>
+                    <button type="button" class="chip-mini" data-dr-preset="month">本月</button>
+                  </div>
+                  <div class="dr-cal-head">
+                    <button type="button" class="dr-nav-btn" id="drPrevMonth" aria-label="上個月">‹</button>
+                    <strong id="drMonthLabel">2026年 12月</strong>
+                    <button type="button" class="dr-nav-btn" id="drNextMonth" aria-label="下個月">›</button>
+                  </div>
+                  <div class="dr-weekdays">
+                    <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+                  </div>
+                  <div class="dr-days-grid" id="drDaysGrid"></div>
+                  <div class="dr-foot">
+                    <span class="dr-selection-hint" id="drSelectionHint">請點選開始與結束日期</span>
+                    <div class="dr-foot-btns">
+                      <button type="button" class="btn btn-sm btn-outline" id="drCancelBtn">取消</button>
+                      <button type="button" class="btn btn-sm btn-primary" id="drApplyBtn">套用</button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="field-group">
-              <label class="field-label" for="queryDateTo">結束日期</label>
-              <div class="date-input-wrap">
-                <input type="date" id="queryDateTo" class="text-input" />
-              </div>
-            </div>
+
             <div class="field-group">
               <label class="field-label" for="queryMealType">餐別</label>
               <select id="queryMealType" class="text-input">
@@ -764,7 +792,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.1</span>
+      南海寺入寺／用餐回報系統 · 系統版本 <span id="appVersionText">v2026.12.25.2</span>
     </footer>
   </div>
 

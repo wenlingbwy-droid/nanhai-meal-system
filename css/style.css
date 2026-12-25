@@ -1613,18 +1613,184 @@ input[type='date'].text-input {
   margin-top: 6px;
 }
 
-/* ==================== Query & Statistics ==================== */
+/* ==================== Query & Statistics + Date Range Picker ==================== */
 .query-toolbar {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(230px, 1.45fr) minmax(130px, 0.85fr) minmax(180px, 1.15fr) auto;
   gap: 12px;
   align-items: end;
 }
 
+.query-toolbar .field-group {
+  margin-bottom: 0;
+}
+
+.query-toolbar .text-input {
+  height: 46px;
+}
+
 .query-btn-col {
   display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.query-btn-col .btn {
+  height: 46px;
+  padding: 0 16px;
+}
+
+.date-range-wrap {
+  position: relative;
+}
+
+.date-range-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.date-range-trigger #queryDateRangeText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dr-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.dr-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  background: #fff;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  padding: 12px;
+  z-index: 55;
+}
+
+.dr-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #f0ebe1;
+}
+
+.dr-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--primary);
+}
+
+.dr-nav-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-soft);
+  border-radius: 8px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.dr-nav-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.dr-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.dr-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.dr-day {
+  height: 36px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 13.5px;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.dr-day:hover:not(.empty) {
+  background: #f0ece3;
+}
+
+.dr-day.empty {
+  cursor: default;
+}
+
+.dr-day.today {
+  border: 1.5px solid var(--amber);
+  font-weight: 700;
+}
+
+.dr-day.in-range {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: 4px;
+}
+
+.dr-day.range-start,
+.dr-day.range-end {
+  background: var(--primary);
+  color: #fff;
+  font-weight: 700;
+  border-radius: 7px;
+}
+
+.dr-foot {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #f0ebe1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.dr-selection-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.dr-foot-btns {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .kpi-grid {
@@ -1880,9 +2046,12 @@ input[type='date'].text-input {
 }
 
 /* ==================== Responsive Mobile Polish ==================== */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .query-toolbar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .date-range-field {
+    grid-column: 1 / -1;
   }
   .query-btn-col {
     grid-column: 1 / -1;
@@ -1998,6 +2167,15 @@ input[type='date'].text-input {
 
   .query-toolbar {
     grid-template-columns: 1fr;
+  }
+
+  .dr-popover {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(340px, calc(100vw - 24px));
+    z-index: 92;
   }
 
   .query-btn-col .btn {
