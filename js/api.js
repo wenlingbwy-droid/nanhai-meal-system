@@ -248,6 +248,51 @@ window.MealAPI = (function () {
     return seed;
   }
 
+  function loadDemoTeaRecords() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.DEMO_TEA_RECORDS);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {
+      // ignore
+    }
+    const seed = [
+      {
+        id: 'TEA_DEMO_01',
+        applicant: '陳護淨',
+        group: '新馬義工',
+        date: '2026/12/19',
+        pickupTime: '早齋後',
+        drinkDetails: '特調(冰) 1B',
+        temperature: '冰',
+        totalB: 1,
+        snackCount: 1,
+        notes: '',
+        updatedAt: '2026/12/18 16:30:00',
+        source: '獨立申請'
+      },
+      {
+        id: 'TEA_DEMO_02',
+        applicant: '林護淨',
+        group: '種義',
+        date: '2026/12/19',
+        pickupTime: '午齋後',
+        drinkDetails: '白開水(常溫) 1B、無糖(常溫) 1B',
+        temperature: '常溫',
+        totalB: 2,
+        snackCount: 0,
+        notes: '2B皆常溫',
+        updatedAt: '2026/12/18 16:35:00',
+        source: '獨立申請'
+      }
+    ];
+    localStorage.setItem(STORAGE_KEYS.DEMO_TEA_RECORDS, JSON.stringify(seed));
+    return seed;
+  }
+
+  function saveDemoTeaRecords(list) {
+    localStorage.setItem(STORAGE_KEYS.DEMO_TEA_RECORDS, JSON.stringify(list));
+  }
+
   function saveDemoRecords(list) {
     localStorage.setItem(STORAGE_KEYS.DEMO_RECORDS, JSON.stringify(list));
   }
@@ -411,9 +456,9 @@ window.MealAPI = (function () {
   }
 
   /**
-   * 新增或更新用餐回報
+   * 新增或更新用餐回報（同步處理步驟 3 茶水點心）
    */
-  async function saveRecord(record, forceNew) {
+  async function saveRecord(record, forceNew, teaSync) {
     const lockInfo = checkDateLocked(record.date);
     if (lockInfo.locked) {
       throw new Error(lockInfo.reason);
@@ -426,9 +471,8 @@ window.MealAPI = (function () {
 
     if (isCloudMode()) {
       try {
-        return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew) });
+        return await gasPost({ action: 'save', record: normalized, forceNew: Boolean(forceNew), teaSync: teaSync || null });
       } catch (err) {
-        // 若為 07:00 鎖定錯誤不切本機，直接拋出給使用者
         if (String(err.message || '').includes('鎖定')) throw err;
         triggerCloudFallback(err.message);
       }
@@ -450,18 +494,43 @@ window.MealAPI = (function () {
       );
     }
 
+    let finalId;
     if (idx !== -1) {
-      const updated = { ...normalized, id: all[idx].id, updatedAt: nowStr };
-      all[idx] = updated;
-      saveDemoRecords(all);
-      return { ok: true, id: updated.id, updatedAt: nowStr, savedLocally: true };
+      finalId = all[idx].id;
+      all[idx] = { ...normalized, id: finalId, updatedAt: nowStr };
+    } else {
+      finalId = `LOCAL_${Date.now()}`;
+      all.push({ ...normalized, id: finalId, updatedAt: nowStr });
     }
-
-    const newId = `LOCAL_${Date.now()}`;
-    const created = { ...normalized, id: newId, updatedAt: nowStr };
-    all.push(created);
     saveDemoRecords(all);
-    return { ok: true, id: newId, updatedAt: nowStr, savedLocally: true };
+
+    // 本機模式亦同步至茶水清單
+    const syncTeaId = `SYNC_${finalId}`;
+    let teaList = loadDemoTeaRecords();
+    if (teaSync && teaSync.hasData) {
+      const tIdx = teaList.findIndex((t) => t.id === syncTeaId);
+      const tObj = {
+        id: syncTeaId,
+        applicant: normalized.applicant,
+        group: normalized.group,
+        date: normalized.date,
+        pickupTime: teaSync.pickupTime || '',
+        drinkDetails: teaSync.drinkDetails || '',
+        temperature: teaSync.temperature || '',
+        totalB: Number(teaSync.totalB || 0),
+        snackCount: Number(teaSync.snackCount || 0),
+        notes: teaSync.notes || '',
+        updatedAt: nowStr,
+        source: '用餐回報同步'
+      };
+      if (tIdx !== -1) teaList[tIdx] = tObj;
+      else teaList.push(tObj);
+    } else {
+      teaList = teaList.filter((t) => t.id !== syncTeaId);
+    }
+    saveDemoTeaRecords(teaList);
+
+    return { ok: true, id: finalId, updatedAt: nowStr, savedLocally: true };
   }
 
   /**
@@ -482,6 +551,119 @@ window.MealAPI = (function () {
     }
     const all = loadDemoRecords().filter((r) => r.id !== id);
     saveDemoRecords(all);
+    saveDemoTeaRecords(loadDemoTeaRecords().filter((t) => t.id !== `SYNC_${id}`));
+    return { ok: true, deletedId: id, savedLocally: true };
+  }
+
+  /**
+   * 茶水點心：依申請人 + 單位 + 日期查詢既有紀錄
+   */
+  async function lookupTeaRecords(applicant, group, dateStr) {
+    const slashDate = toSlashDate(dateStr);
+    if (isCloudMode()) {
+      try {
+        return await gasGet({
+          action: 'lookupTea',
+          applicant: applicant.trim(),
+          group: group.trim(),
+          date: slashDate
+        });
+      } catch (err) {
+        triggerCloudFallback(err.message);
+      }
+    }
+    const records = loadDemoTeaRecords().filter(
+      (r) => r.applicant === applicant.trim() && r.group === group.trim() && toSlashDate(r.date) === slashDate
+    );
+    return { ok: true, records, lockInfo: checkDateLocked(slashDate), fallbackFromCloud: runtimeLocalFallback };
+  }
+
+  /**
+   * 茶水點心：多日期／單日查詢
+   */
+  async function queryTeaRecords(dateFrom, dateTo) {
+    const fromSlash = toSlashDate(dateFrom);
+    const toSlash = toSlashDate(dateTo || dateFrom);
+    if (isCloudMode()) {
+      try {
+        return await gasGet({
+          action: 'queryTea',
+          dateFrom: fromSlash,
+          dateTo: toSlash
+        });
+      } catch (err) {
+        triggerCloudFallback(err.message);
+      }
+    }
+    const records = loadDemoTeaRecords().filter((r) => {
+      const d = toSlashDate(r.date);
+      if (fromSlash && d < fromSlash) return false;
+      if (toSlash && d > toSlash) return false;
+      return true;
+    });
+    return { ok: true, records, fallbackFromCloud: runtimeLocalFallback };
+  }
+
+  /**
+   * 茶水點心：新增或更新獨立茶水申請
+   */
+  async function saveTeaRecord(record, forceNew) {
+    const lockInfo = checkDateLocked(record.date);
+    if (lockInfo.locked) {
+      throw new Error(lockInfo.reason);
+    }
+    const normalized = { ...record, date: toSlashDate(record.date) };
+
+    if (isCloudMode()) {
+      try {
+        return await gasPost({ action: 'saveTea', record: normalized, forceNew: Boolean(forceNew) });
+      } catch (err) {
+        if (String(err.message || '').includes('鎖定')) throw err;
+        triggerCloudFallback(err.message);
+      }
+    }
+
+    const list = loadDemoTeaRecords();
+    const nowStr = getTaipeiNowParts().dateTimeStr;
+    let idx = normalized.id ? list.findIndex((r) => r.id === normalized.id) : -1;
+    if (idx === -1 && !forceNew) {
+      idx = list.findIndex(
+        (r) =>
+          r.applicant === normalized.applicant &&
+          r.group === normalized.group &&
+          toSlashDate(r.date) === normalized.date &&
+          r.pickupTime === normalized.pickupTime
+      );
+    }
+    if (idx !== -1) {
+      const updated = { ...normalized, id: list[idx].id, updatedAt: nowStr, source: normalized.source || '獨立申請' };
+      list[idx] = updated;
+      saveDemoTeaRecords(list);
+      return { ok: true, id: updated.id, updatedAt: nowStr, savedLocally: true };
+    }
+    const newId = `TEA_LOCAL_${Date.now()}`;
+    list.push({ ...normalized, id: newId, updatedAt: nowStr, source: '獨立申請' });
+    saveDemoTeaRecords(list);
+    return { ok: true, id: newId, updatedAt: nowStr, savedLocally: true };
+  }
+
+  /**
+   * 茶水點心：刪除
+   */
+  async function deleteTeaRecord(id, dateStr) {
+    const lockInfo = checkDateLocked(dateStr);
+    if (lockInfo.locked) {
+      throw new Error(lockInfo.reason);
+    }
+    if (isCloudMode()) {
+      try {
+        return await gasPost({ action: 'deleteTea', id });
+      } catch (err) {
+        if (String(err.message || '').includes('鎖定')) throw err;
+        triggerCloudFallback(err.message);
+      }
+    }
+    saveDemoTeaRecords(loadDemoTeaRecords().filter((r) => r.id !== id));
     return { ok: true, deletedId: id, savedLocally: true };
   }
 
@@ -501,6 +683,10 @@ window.MealAPI = (function () {
     queryRecords,
     saveRecord,
     deleteRecord,
+    lookupTeaRecords,
+    queryTeaRecords,
+    saveTeaRecord,
+    deleteTeaRecord,
     resetDemoData
   };
 })();

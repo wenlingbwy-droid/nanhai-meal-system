@@ -5,6 +5,7 @@ window.AppConfig = (function () {
   const STORAGE_KEYS = {
     GAS_URL: 'nanhai_meal_gas_url_v1',
     DEMO_RECORDS: 'nanhai_meal_demo_records_v1',
+    DEMO_TEA_RECORDS: 'nanhai_meal_demo_tea_v1',
     LAST_APPLICANT: 'nanhai_meal_last_applicant_v1'
   };
 
@@ -17,8 +18,12 @@ window.AppConfig = (function () {
 
   const LOCK_HOUR = 7; // 當日早上 07:00（台灣時間）鎖定異動
 
-  // 五大餐量規格（對應 Excel 報表 G~K 欄）
-  const PORTION_COLUMNS = ['1B', '1.5B', '2B', '0.7B', '包饅'];
+  // 標準餐量規格（純數字，移除包饅，新增 0.5 與 其他）
+  const PORTION_COLUMNS = ['0.5', '0.7', '1', '1.5', '2'];
+
+  // 茶水溫度與領取時間選項
+  const TEA_TEMPS = ['冰', '常溫', '熱'];
+  const TEA_PICKUP_TIMES = ['早齋後', '午齋後'];
 
   // 預設外送動線地點順序（對應 1219午齋登記及配送明細表_完整版_v15）
   const DELIVERY_ROUTE_ORDER = [
@@ -37,10 +42,10 @@ window.AppConfig = (function () {
     申請人: ['陳護淨', '林護淨', '蔡綿花', '李柏勳', '王義工', '張監修'],
     身份: ['義工', '法師', '貴賓', '常住', '護淨'],
     餐別: ['早齋', '午齋', '藥石'],
-    餐量: ['1B', '1.5B', '2B', '0.7B', '包饅'],
+    餐量: ['0.5', '0.7', '1', '1.5', '2'],
     用餐需求: ['X湯', 'X水果', 'X副食', 'X奶製品', '貴賓', '外帶', '自備餐盒'],
     送餐地點: ['自取', '義工教室', '巡查亭', '客1', '客2', '簡報1', '簡報2', '陽光廚房', '行3', '守衛亭'],
-    飲料需求: ['當日茶水', '常溫開水', '熱開水', '冰的運動飲料', '壺裝(手調)', '瓶裝', '熱飲', '冷飲', '無咖啡因'],
+    飲料需求: ['當日茶水', '特調', '白開水', '無糖', '無咖啡因', '運動飲料', '冰飲'],
     餐具需求: ['自備餐具', '免洗筷', '免洗湯匙', '免洗筷＋湯匙']
   };
 
@@ -157,6 +162,8 @@ window.AppConfig = (function () {
     DEFAULT_GAS_URL,
     LOCK_HOUR,
     PORTION_COLUMNS,
+    TEA_TEMPS,
+    TEA_PICKUP_TIMES,
     DELIVERY_ROUTE_ORDER,
     DEFAULT_LISTS,
     DEFAULT_APPLICANT_GROUPS,

@@ -1,6 +1,8 @@
 /**
- * 南海寺用餐回報及統計系統 — Excel 報表匯出器
- * 完整比照《1219午齋登記及配送明細表_完整版_v15.xlsx》產出雙工作表（含動態公式、色彩樣式與列印範圍）
+ * 南海寺用餐回報及統計系統 — Excel 報表匯出器（三合一大全套）
+ * 1. 餐點登記及配送明細表（雙工作表，純數字餐量 0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態其他規格）
+ * 2. 飲料與點心訂購登記表（完全比照 飲料與點心訂購登記表_15人版-v7.xlsx，含早齋後/午齋後/全天總計公式）
+ * 3. 取餐登記表（實名制簽到表，完全比照 取餐登記表.pdf，依送餐地點分頁、一排最多14組10列、自動縮字）
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -9,7 +11,7 @@
     root.MealExcelExporter = factory(root.ExcelJS);
   }
 })(typeof self !== 'undefined' ? self : this, function (ExcelJSRef) {
-  const PORTION_KEYS = ['1B', '1.5B', '2B', '0.7B', '包饅'];
+  const STANDARD_PORTIONS = ['0.5', '0.7', '1', '1.5', '2'];
   const DEFAULT_ROUTE_STATIONS = [
     '巡查亭',
     '客1',
@@ -28,6 +30,13 @@
     left: { style: 'thin', color: { argb: 'FFD0D7DE' } },
     bottom: { style: 'thin', color: { argb: 'FFD0D7DE' } },
     right: { style: 'thin', color: { argb: 'FFD0D7DE' } }
+  };
+
+  const DARK_BORDER = {
+    top: { style: 'thin', color: { argb: 'FF595959' } },
+    left: { style: 'thin', color: { argb: 'FF595959' } },
+    bottom: { style: 'thin', color: { argb: 'FF595959' } },
+    right: { style: 'thin', color: { argb: 'FF595959' } }
   };
 
   const SUBTOTAL_BORDER = {
@@ -50,6 +59,17 @@
     throw new Error('ExcelJS 函式庫尚未載入，請確認網路連線或重新整理頁面。');
   }
 
+  function colNumToLetter(num) {
+    let n = num;
+    let str = '';
+    while (n > 0) {
+      const rem = (n - 1) % 26;
+      str = String.fromCharCode(65 + rem) + str;
+      n = Math.floor((n - 1) / 26);
+    }
+    return str;
+  }
+
   function parseDateParts(dateStr) {
     const m = String(dateStr || '').trim().match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
     if (!m) {
@@ -65,22 +85,40 @@
   }
 
   function normalizePortionKey(raw) {
-    const s = String(raw || '1B').trim().toUpperCase();
-    if (s === '1.5B' || s === '1.5') return '1.5B';
-    if (s === '2B' || s === '2') return '2B';
-    if (s === '0.7B' || s === '0.7') return '0.7B';
-    if (s.includes('包') || s.includes('饅')) return '包饅';
-    return '1B';
+    const s = String(raw || '1').trim().replace(/[Bb]$/i, '');
+    if (!s) return '1';
+    const num = Number(s);
+    if (!isNaN(num) && num > 0) {
+      return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
+    }
+    return s;
   }
 
-  function formatPortionSummary(counts) {
-    const parts = [];
-    PORTION_KEYS.forEach((k) => {
-      if (counts[k] > 0) parts.push(`${k}×${counts[k]}`);
+  function styleCell(cell, opts) {
+    if (opts.font) cell.font = { name: FONT_NAME, ...opts.font };
+    if (opts.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: opts.fill } };
+    if (opts.alignment) cell.alignment = opts.alignment;
+    if (opts.border) cell.border = opts.border;
+    if (opts.numFmt) cell.numFmt = opts.numFmt;
+  }
+
+  function triggerDownload(buffer, filename) {
+    const blob = new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     });
-    return parts.join('、');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 
+  // ============================================================================
+  // 報表 1：餐點登記及配送明細表（0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態其他規格）
+  // ============================================================================
   function formatSpecialCol(rec) {
     const items = [];
     const pushTokens = (raw) => {
@@ -98,15 +136,37 @@
     return items.join('、');
   }
 
-  /**
-   * 彙整同地點、同組別、同特殊需求與備註之紀錄
-   */
-  function aggregateRecords(records) {
+  function collectPortionKeys(records) {
+    const keys = STANDARD_PORTIONS.slice();
+    (records || []).forEach((rec) => {
+      if (Number(rec.mealCount || 0) <= 0) return;
+      const p = normalizePortionKey(rec.portion);
+      if (p && !keys.includes(p)) keys.push(p);
+    });
+    return keys;
+  }
+
+  function makeEmptyCounts(portionKeys) {
+    const obj = {};
+    portionKeys.forEach((k) => { obj[k] = 0; });
+    return obj;
+  }
+
+  function formatPortionSummary(counts, portionKeys) {
+    const parts = [];
+    portionKeys.forEach((k) => {
+      if ((counts[k] || 0) > 0) parts.push(`${k}B×${counts[k]}`);
+    });
+    return parts.join('、');
+  }
+
+  function aggregateRecords(records, portionKeys) {
+    const keys = portionKeys || collectPortionKeys(records);
     const active = (records || []).filter((r) => Number(r.mealCount || 0) > 0);
     const map = new Map();
 
     active.forEach((rec) => {
-      const location = String(rec.location || '自取').trim() || '自取';
+      const location = String(rec.location || '義工教室').trim() || '義工教室';
       const group = String(rec.group || rec.applicant || '未填組別').trim();
       const special = formatSpecialCol(rec);
       const notes = String(rec.notes || '').trim();
@@ -120,48 +180,37 @@
           group,
           special,
           notes,
-          counts: { '1B': 0, '1.5B': 0, '2B': 0, '0.7B': 0, '包饅': 0 }
+          counts: makeEmptyCounts(keys)
         });
       }
-      map.get(key).counts[portion] += qty;
+      const entry = map.get(key);
+      entry.counts[portion] = (entry.counts[portion] || 0) + qty;
     });
 
     return Array.from(map.values());
   }
 
-  function buildMidFormula(rowNum) {
-    return `IFERROR(MID(IF(G${rowNum}>0,"、1B×"&G${rowNum},"")&IF(H${rowNum}>0,"、1.5B×"&H${rowNum},"")&IF(I${rowNum}>0,"、2B×"&I${rowNum},"")&IF(J${rowNum}>0,"、0.7B×"&J${rowNum},"")&IF(K${rowNum}>0,"、包饅×"&K${rowNum},""),2,100),"")`;
+  function buildMidFormulaDynamic(rowNum, portionKeys) {
+    const terms = portionKeys.map((k, idx) => {
+      const colL = colNumToLetter(7 + idx);
+      return `IF(${colL}${rowNum}>0,"、${k}B×"&${colL}${rowNum},"")`;
+    });
+    return `IFERROR(MID(${terms.join('&')},2,200),"")`;
   }
 
-  function buildRowDetailFormula(rowNum) {
-    return `IF(SUM(G${rowNum}:K${rowNum})=0,"",IF(B${rowNum}="","未填組別",B${rowNum})&"("&C${rowNum}&IF(E${rowNum}<>"","，"&E${rowNum},"")&IF(F${rowNum}<>"","，"&F${rowNum},"")&")")`;
-  }
-
-  function buildConcatFormula(colLetter, rowNumbers, sheetPrefix) {
-    const prefix = sheetPrefix ? `'${sheetPrefix}'!` : '';
-    const terms = rowNumbers.map((r) => `IF(${prefix}$${colLetter}$${r}<>"","、"&${prefix}$${colLetter}$${r},"")`);
+  function buildConcatFormula(colLetter, rowNumbers) {
+    const terms = rowNumbers.map((r) => `IF($${colLetter}$${r}<>"","、"&$${colLetter}$${r},"")`);
     return `IFERROR(MID(${terms.join('&')},2,1000),"")`;
   }
 
-  function computeRowDetailText(item) {
-    const summary = formatPortionSummary(item.counts);
+  function computeRowDetailText(item, portionKeys) {
+    const summary = formatPortionSummary(item.counts, portionKeys);
     if (!summary) return '';
     const label = item.group || '未填組別';
     const extra = [summary, item.special, item.notes].filter(Boolean).join('，');
     return `${label}(${extra})`;
   }
 
-  function styleCell(cell, opts) {
-    if (opts.font) cell.font = { name: FONT_NAME, ...opts.font };
-    if (opts.fill) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: opts.fill } };
-    if (opts.alignment) cell.alignment = opts.alignment;
-    if (opts.border) cell.border = opts.border;
-    if (opts.numFmt) cell.numFmt = opts.numFmt;
-  }
-
-  /**
-   * 建構 ExcelJS Workbook 物件（可在瀏覽器下載或於 Node.js 測試驗證）
-   */
   function buildWorkbook({ dateStr, mealType = '午齋', records = [] }) {
     const ExcelJS = getExcelJS();
     const wb = new ExcelJS.Workbook();
@@ -174,17 +223,30 @@
     const wk = weekdayZh(y, m, d);
     const excelDate = new Date(Date.UTC(y, m - 1, d));
 
-    const aggregated = aggregateRecords(records);
+    const portionKeys = collectPortionKeys(records);
+    const pCount = portionKeys.length; // 預設 5 (G~K)，若有自訂規格自動往右加欄
+    const lastQtyColIdx = 6 + pCount;
+    const lastQtyColL = colNumToLetter(lastQtyColIdx);
+    const detailColIdx = lastQtyColIdx + 1;
+    const detailColL = colNumToLetter(detailColIdx);
 
-    // 依三大區域分組：自取、義工教室、外送地點
+    const aggregated = aggregateRecords(records, portionKeys);
     const selfPickupRows = aggregated.filter((x) => x.location === '自取');
     const classroomRows = aggregated.filter((x) => x.location === '義工教室');
     const otherRows = aggregated.filter((x) => x.location !== '自取' && x.location !== '義工教室');
 
-    // 建立外送地點站點順序（保留固定動線＋補充新出現地點）
     const routeStations = DEFAULT_ROUTE_STATIONS.slice();
     otherRows.forEach((x) => {
       if (!routeStations.includes(x.location)) routeStations.push(x.location);
+    });
+
+    const makeBlankRow = (loc) => ({
+      location: loc,
+      group: '',
+      special: '',
+      notes: '',
+      counts: makeEmptyCounts(portionKeys),
+      isBlank: true
     });
 
     const deliveryRows = [];
@@ -193,56 +255,31 @@
       if (stationItems.length > 0) {
         stationItems.forEach((item) => deliveryRows.push(item));
       } else {
-        deliveryRows.push({
-          location: station,
-          group: '',
-          special: '',
-          notes: '',
-          counts: { '1B': 0, '1.5B': 0, '2B': 0, '0.7B': 0, '包饅': 0 },
-          isBlank: true
-        });
+        deliveryRows.push(makeBlankRow(station));
       }
     });
 
-    const makeBlankRow = (loc) => ({
-      location: loc,
-      group: '',
-      special: '',
-      notes: '',
-      counts: { '1B': 0, '1.5B': 0, '2B': 0, '0.7B': 0, '包饅': 0 },
-      isBlank: true
-    });
-
-    // 自取與義工教室各保留 1 列空白備用列（比照樣本第 8、14 列）
     const zone1Rows = selfPickupRows.length > 0 ? [...selfPickupRows, makeBlankRow('自取')] : [makeBlankRow('自取'), makeBlankRow('自取')];
     const zone2Rows = classroomRows.length > 0 ? [...classroomRows, makeBlankRow('義工教室')] : [makeBlankRow('義工教室'), makeBlankRow('義工教室')];
     const zone3Rows = deliveryRows;
 
     // ==================== Sheet 1: 1_依送餐地點分類 ====================
-    const ws1 = wb.addWorksheet('1_依送餐地點分類', {
-      views: [{ showGridLines: true }]
-    });
-
+    const ws1 = wb.addWorksheet('1_依送餐地點分類', { views: [{ showGridLines: true }] });
     ws1.columns = [
-      { width: 12 },    // A 送餐地點
-      { width: 17.25 }, // B 登記組別 / 人員
-      { width: 32 },    // C 餐點明細與數量
-      { width: 9 },     // D 總份數
-      { width: 22 },    // E 特殊餐 / 餐具需求
-      { width: 30 },    // F 包裝與特殊需求備註
-      { width: 6.5 },   // G 1B
-      { width: 6.5 },   // H 1.5B
-      { width: 6.5 },   // I 2B
-      { width: 6.5 },   // J 0.7B
-      { width: 6.5 },   // K 包饅
-      { width: 38 }     // L 系統組裝明細
+      { width: 12 },
+      { width: 17.25 },
+      { width: 32 },
+      { width: 9 },
+      { width: 22 },
+      { width: 30 },
+      ...portionKeys.map(() => ({ width: 7 })),
+      { width: 38 }
     ];
 
-    // Row 1 & Row 2: Title, Date, Note
     ws1.getRow(1).height = 27.6;
     ws1.getRow(2).height = 7.8;
     ws1.mergeCells('A1:D1');
-    ws1.mergeCells('G1:L2');
+    ws1.mergeCells(`G1:${detailColL}2`);
 
     ws1.getCell('A1').value = {
       formula: `TEXT(F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY(F1,1),1)&") ${mealType}登記及配送明細表"`,
@@ -269,19 +306,18 @@
     });
 
     ws1.getCell('G1').value =
-      '※ 說明：左側 A~F 欄為各組窗口核對與供餐配送檢視區（列印範圍）；右側 G~K 欄為數量登記輸入區（修改 F1 日期可自動更新標題）。';
+      '※ 說明：左側 A~F 欄為各組窗口核對與供餐配送檢視區（列印範圍）；右側為餐量登記輸入區（修改 F1 日期可自動更新標題）。';
     styleCell(ws1.getCell('G1'), {
       font: { size: 10, color: { argb: 'FF595959' } },
       alignment: { vertical: 'middle', horizontal: 'left', wrapText: true }
     });
 
-    // Row 3: Section Headers
     ws1.getRow(3).height = 24;
     ws1.mergeCells('A3:F3');
-    ws1.mergeCells('G3:K3');
+    ws1.mergeCells(`G3:${lastQtyColL}3`);
     ws1.getCell('A3').value = '【窗口核對 ＆ 配送明細】';
     ws1.getCell('G3').value = '【數量登記輸入區（不列印）】';
-    ws1.getCell('L3').value = '【系統自動串接】';
+    ws1.getCell(`${detailColL}3`).value = '【系統自動串接】';
 
     for (let c = 1; c <= 6; c++) {
       styleCell(ws1.getRow(3).getCell(c), {
@@ -291,7 +327,7 @@
         border: THIN_BORDER
       });
     }
-    for (let c = 7; c <= 11; c++) {
+    for (let c = 7; c <= lastQtyColIdx; c++) {
       styleCell(ws1.getRow(3).getCell(c), {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
         fill: 'FF548235',
@@ -299,14 +335,13 @@
         border: THIN_BORDER
       });
     }
-    styleCell(ws1.getCell('L3'), {
+    styleCell(ws1.getRow(3).getCell(detailColIdx), {
       font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
       fill: 'FF7F7F7F',
       alignment: { vertical: 'middle', horizontal: 'center' },
       border: THIN_BORDER
     });
 
-    // Row 4: Table Column Headers
     ws1.getRow(4).height = 24.6;
     const headers1 = [
       '送餐地點',
@@ -315,18 +350,14 @@
       '總份數',
       '特殊餐 / 餐具需求',
       '包裝與特殊需求備註',
-      '1B',
-      '1.5B',
-      '2B',
-      '0.7B',
-      '包饅',
+      ...portionKeys.map((k) => `${k}B`),
       '系統組裝明細'
     ];
     headers1.forEach((h, i) => {
       const colIdx = i + 1;
       const cell = ws1.getRow(4).getCell(colIdx);
       cell.value = h;
-      const fill = colIdx <= 6 ? 'FF4472C4' : colIdx <= 11 ? 'FF548235' : 'FF7F7F7F';
+      const fill = colIdx <= 6 ? 'FF4472C4' : colIdx <= lastQtyColIdx ? 'FF548235' : 'FF7F7F7F';
       styleCell(cell, {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
         fill,
@@ -335,13 +366,12 @@
       });
     });
 
-    // Helper to write a zone and its subtotal row
     let cursor = 5;
-    const stationRowMap = new Map(); // station -> [rowNumber, ...]
+    const stationRowMap = new Map();
 
     function writeZone(rows, subtotalLabel) {
       const startRow = cursor;
-      const zoneCounts = { '1B': 0, '1.5B': 0, '2B': 0, '0.7B': 0, '包饅': 0 };
+      const zoneCounts = makeEmptyCounts(portionKeys);
       let zoneGroupCount = 0;
       const zoneSpecials = [];
       const zoneDetails = [];
@@ -357,36 +387,38 @@
         row.height = 24.6;
         const fillColor = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF9FAFC';
 
-        const rowSum = PORTION_KEYS.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
-        const summaryStr = formatPortionSummary(item.counts);
-        const detailStr = computeRowDetailText(item);
+        const rowSum = portionKeys.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
+        const summaryStr = formatPortionSummary(item.counts, portionKeys);
+        const detailStr = computeRowDetailText(item, portionKeys);
 
         if (rowSum > 0) {
           zoneGroupCount += 1;
-          PORTION_KEYS.forEach((k) => { zoneCounts[k] += item.counts[k] || 0; });
+          portionKeys.forEach((k) => { zoneCounts[k] += item.counts[k] || 0; });
         }
         if (item.special) zoneSpecials.push(item.special);
         if (detailStr) zoneDetails.push(detailStr);
 
         row.getCell(1).value = item.location;
         row.getCell(2).value = item.group || '';
-        row.getCell(3).value = { formula: buildMidFormula(r), result: summaryStr };
-        row.getCell(4).value = { formula: `IF(SUM(G${r}:K${r})>0,SUM(G${r}:K${r}),"")`, result: rowSum > 0 ? rowSum : '' };
+        row.getCell(3).value = { formula: buildMidFormulaDynamic(r, portionKeys), result: summaryStr };
+        row.getCell(4).value = { formula: `IF(SUM(G${r}:${lastQtyColL}${r})>0,SUM(G${r}:${lastQtyColL}${r}),"")`, result: rowSum > 0 ? rowSum : '' };
         row.getCell(5).value = item.special || '';
         row.getCell(6).value = item.notes || '';
 
-        PORTION_KEYS.forEach((k, kIdx) => {
+        portionKeys.forEach((k, kIdx) => {
           const v = item.counts[k] || 0;
           row.getCell(7 + kIdx).value = v > 0 ? v : null;
         });
 
-        row.getCell(12).value = { formula: buildRowDetailFormula(r), result: detailStr };
+        row.getCell(detailColIdx).value = {
+          formula: `IF(SUM(G${r}:${lastQtyColL}${r})=0,"",IF(B${r}="","未填組別",B${r})&"("&C${r}&IF(E${r}<>"","，"&E${r},"")&IF(F${r}<>"","，"&F${r},"")&")")`,
+          result: detailStr
+        };
 
-        // Apply styles
-        for (let c = 1; c <= 12; c++) {
-          const isNum = c === 4 || (c >= 7 && c <= 11);
-          const isInputCol = c >= 7 && c <= 11;
-          const isAutoCol = c === 12;
+        for (let c = 1; c <= detailColIdx; c++) {
+          const isNum = c === 4 || (c >= 7 && c <= lastQtyColIdx);
+          const isInputCol = c >= 7 && c <= lastQtyColIdx;
+          const isAutoCol = c === detailColIdx;
           styleCell(row.getCell(c), {
             font: {
               size: isAutoCol ? 9 : 10,
@@ -397,7 +429,7 @@
             alignment: {
               vertical: 'middle',
               horizontal: c === 1 || isNum ? 'center' : 'left',
-              wrapText: c === 3 || c === 5 || c === 6 || c === 12
+              wrapText: c === 3 || c === 5 || c === 6 || isAutoCol
             },
             border: THIN_BORDER,
             numFmt: isNum ? '#,##0' : undefined
@@ -411,14 +443,14 @@
       sRow.height = 24.6;
       ws1.mergeCells(`A${subRow}:B${subRow}`);
 
-      const subTotalMeals = PORTION_KEYS.reduce((acc, k) => acc + zoneCounts[k], 0);
-      const subSummary = formatPortionSummary(zoneCounts);
+      const subTotalMeals = portionKeys.reduce((acc, k) => acc + zoneCounts[k], 0);
+      const subSummary = formatPortionSummary(zoneCounts, portionKeys);
       const subSpecialsStr = zoneSpecials.join('、');
       const subDetailsStr = zoneDetails.join('、');
       const subGroupsStr = zoneGroupCount > 0 ? `共 ${zoneGroupCount} 組` : '';
 
       sRow.getCell(1).value = subtotalLabel;
-      sRow.getCell(3).value = { formula: buildMidFormula(subRow), result: subSummary };
+      sRow.getCell(3).value = { formula: buildMidFormulaDynamic(subRow, portionKeys), result: subSummary };
       sRow.getCell(4).value = { formula: `SUM(D${startRow}:D${endRow})`, result: subTotalMeals };
       sRow.getCell(5).value = { formula: buildConcatFormula('E', rowNums), result: subSpecialsStr };
       sRow.getCell(6).value = {
@@ -426,65 +458,51 @@
         result: subGroupsStr
       };
 
-      const colLetters = ['G', 'H', 'I', 'J', 'K'];
-      PORTION_KEYS.forEach((k, idx) => {
-        const colL = colLetters[idx];
+      portionKeys.forEach((k, idx) => {
+        const colL = colNumToLetter(7 + idx);
         sRow.getCell(7 + idx).value = {
           formula: `SUM(${colL}${startRow}:${colL}${endRow})`,
           result: zoneCounts[k]
         };
       });
 
-      sRow.getCell(12).value = { formula: buildConcatFormula('L', rowNums), result: subDetailsStr };
+      sRow.getCell(detailColIdx).value = { formula: buildConcatFormula(detailColL, rowNums), result: subDetailsStr };
 
-      for (let c = 1; c <= 12; c++) {
-        const isNum = c === 4 || (c >= 7 && c <= 11);
+      for (let c = 1; c <= detailColIdx; c++) {
+        const isNum = c === 4 || (c >= 7 && c <= lastQtyColIdx);
         styleCell(sRow.getCell(c), {
-          font: { bold: c !== 12, size: c === 12 ? 9 : 10, color: { argb: c === 12 ? 'FF595959' : 'FF1F4E78' } },
+          font: { bold: c !== detailColIdx, size: c === detailColIdx ? 9 : 10, color: { argb: c === detailColIdx ? 'FF595959' : 'FF1F4E78' } },
           fill: 'FFD9E1F2',
           alignment: {
             vertical: 'middle',
             horizontal: c === 1 || isNum ? 'center' : 'left',
-            wrapText: c === 3 || c === 5 || c === 6 || c === 12
+            wrapText: c === 3 || c === 5 || c === 6 || c === detailColIdx
           },
           border: SUBTOTAL_BORDER,
           numFmt: isNum ? '#,##0' : undefined
         });
       }
 
-      return {
-        startRow,
-        endRow,
-        subRow,
-        counts: zoneCounts,
-        totalMeals: subTotalMeals,
-        groupCount: zoneGroupCount,
-        specialsStr: subSpecialsStr,
-        detailsStr: subDetailsStr,
-        rowNums
-      };
+      return { startRow, endRow, subRow, counts: zoneCounts, totalMeals: subTotalMeals, groupCount: zoneGroupCount, specialsStr: subSpecialsStr };
     }
 
     const z1 = writeZone(zone1Rows, '【自取】小計');
     const z2 = writeZone(zone2Rows, '【義工教室】小計');
     const z3 = writeZone(zone3Rows, '【外送地點】小計');
 
-    // Grand Total Row
     const totRow = cursor;
     const gRow = ws1.getRow(totRow);
     gRow.height = 28.8;
     ws1.mergeCells(`A${totRow}:B${totRow}`);
 
     const grandCounts = {};
-    PORTION_KEYS.forEach((k) => {
-      grandCounts[k] = z1.counts[k] + z2.counts[k] + z3.counts[k];
-    });
+    portionKeys.forEach((k) => { grandCounts[k] = z1.counts[k] + z2.counts[k] + z3.counts[k]; });
     const grandTotalMeals = z1.totalMeals + z2.totalMeals + z3.totalMeals;
     const grandGroups = z1.groupCount + z2.groupCount + z3.groupCount;
     const grandSpecials = [z1.specialsStr, z2.specialsStr, z3.specialsStr].filter(Boolean).join('、');
 
     gRow.getCell(1).value = `全場${mealType}總計`;
-    gRow.getCell(3).value = { formula: buildMidFormula(totRow), result: formatPortionSummary(grandCounts) };
+    gRow.getCell(3).value = { formula: buildMidFormulaDynamic(totRow, portionKeys), result: formatPortionSummary(grandCounts, portionKeys) };
     gRow.getCell(4).value = { formula: `D${z1.subRow}+D${z2.subRow}+D${z3.subRow}`, result: grandTotalMeals };
     gRow.getCell(5).value = {
       formula: `IFERROR(MID(IF(E${z1.subRow}<>"","、"&E${z1.subRow},"")&IF(E${z2.subRow}<>"","、"&E${z2.subRow},"")&IF(E${z3.subRow}<>"","、"&E${z3.subRow},""),2,1000),"")`,
@@ -495,34 +513,29 @@
       result: `全場共 ${grandGroups} 組`
     };
 
-    const colLetters = ['G', 'H', 'I', 'J', 'K'];
-    PORTION_KEYS.forEach((k, idx) => {
-      const colL = colLetters[idx];
+    portionKeys.forEach((k, idx) => {
+      const colL = colNumToLetter(7 + idx);
       gRow.getCell(7 + idx).value = {
         formula: `${colL}${z1.subRow}+${colL}${z2.subRow}+${colL}${z3.subRow}`,
         result: grandCounts[k]
       };
     });
-    gRow.getCell(12).value = '';
+    gRow.getCell(detailColIdx).value = '';
 
-    for (let c = 1; c <= 12; c++) {
-      const isNum = c === 4 || (c >= 7 && c <= 11);
+    for (let c = 1; c <= detailColIdx; c++) {
+      const isNum = c === 4 || (c >= 7 && c <= lastQtyColIdx);
       styleCell(gRow.getCell(c), {
         font: { bold: true, size: 11, color: { argb: 'FF800000' } },
-        fill: c <= 11 ? 'FFFCE4D6' : 'FFFFFFFF',
-        alignment: {
-          vertical: 'middle',
-          horizontal: c === 1 || isNum ? 'center' : 'left',
-          wrapText: c === 3 || c === 5 || c === 6
-        },
-        border: c <= 11 ? TOTAL_BORDER : undefined,
+        fill: c <= lastQtyColIdx ? 'FFFCE4D6' : 'FFFFFFFF',
+        alignment: { vertical: 'middle', horizontal: c === 1 || isNum ? 'center' : 'left', wrapText: c === 3 || c === 5 || c === 6 },
+        border: c <= lastQtyColIdx ? TOTAL_BORDER : undefined,
         numFmt: isNum ? '#,##0' : undefined
       });
     }
 
     ws1.pageSetup = {
       orientation: 'landscape',
-      paperSize: 9, // A4
+      paperSize: 9,
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 1,
@@ -531,20 +544,20 @@
     };
 
     // ==================== Sheet 2: 2_依送餐地點分配明細 ====================
-    const ws2 = wb.addWorksheet('2_依送餐地點分配明細', {
-      views: [{ showGridLines: true }]
-    });
+    const ws2 = wb.addWorksheet('2_依送餐地點分配明細', { views: [{ showGridLines: true }] });
+    const s2LastQtyColIdx = 2 + pCount;
+    const s2LastQtyColL = colNumToLetter(s2LastQtyColIdx);
+    const s2TotalColIdx = s2LastQtyColIdx + 1;
+    const s2TotalColL = colNumToLetter(s2TotalColIdx);
+    const s2DetailColIdx = s2TotalColIdx + 1;
+    const s2DetailColL = colNumToLetter(s2DetailColIdx);
 
     ws2.columns = [
-      { width: 13 }, // A 送餐地點
-      { width: 8 },  // B 組數
-      { width: 7 },  // C 1B
-      { width: 7 },  // D 1.5B
-      { width: 7 },  // E 2B
-      { width: 7 },  // F 0.7B
-      { width: 7 },  // G 包饅
-      { width: 10 }, // H 總份數
-      { width: 68 }  // I 各組份數與打包明細
+      { width: 13 },
+      { width: 8 },
+      ...portionKeys.map(() => ({ width: 7 })),
+      { width: 10 },
+      { width: 68 }
     ];
 
     ws2.getRow(1).height = 27.6;
@@ -552,9 +565,9 @@
     ws2.getRow(3).height = 24;
     ws2.getRow(4).height = 24;
 
-    ws2.mergeCells('A1:I1');
-    ws2.mergeCells('A2:I2');
-    ws2.mergeCells('A3:I3');
+    ws2.mergeCells(`A1:${s2DetailColL}1`);
+    ws2.mergeCells(`A2:${s2DetailColL}2`);
+    ws2.mergeCells(`A3:${s2DetailColL}3`);
 
     ws2.getCell('A1').value = {
       formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY('1_依送餐地點分類'!F1,1),1)&") 大寮各送餐地點餐量分配與分裝明細表"`,
@@ -573,7 +586,7 @@
     });
 
     ws2.getCell('A3').value = '【各送餐地點餐量分配與各組分裝明細（依送餐動線排列）】';
-    for (let c = 1; c <= 9; c++) {
+    for (let c = 1; c <= s2DetailColIdx; c++) {
       styleCell(ws2.getRow(3).getCell(c), {
         font: { bold: true, size: 11, color: { argb: 'FFFFFFFF' } },
         fill: 'FF2F5597',
@@ -582,19 +595,17 @@
       });
     }
 
-    const headers2 = ['送餐地點', '組數', '1B', '1.5B', '2B', '0.7B', '包饅', '總份數', '各組份數與打包明細（自動串接）'];
+    const headers2 = ['送餐地點', '組數', ...portionKeys.map((k) => `${k}B`), '總份數', '各組份數與打包明細（自動串接）'];
     headers2.forEach((h, idx) => {
-      const cell = ws2.getRow(4).getCell(idx + 1);
-      cell.value = h;
-      styleCell(cell, {
+      styleCell(ws2.getRow(4).getCell(idx + 1), {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
         fill: 'FF4472C4',
         alignment: { vertical: 'middle', horizontal: 'center', wrapText: true },
         border: THIN_BORDER
       });
+      ws2.getRow(4).getCell(idx + 1).value = h;
     });
 
-    // Build Sheet 2 station list: 自取, 義工教室, then routeStations
     const sheet2Stations = [
       { name: '自取', rangeStart: z1.startRow, rangeEnd: z1.endRow, rows: zone1Rows },
       { name: '義工教室', rangeStart: z2.startRow, rangeEnd: z2.endRow, rows: zone2Rows },
@@ -614,28 +625,28 @@
       row.height = 27.6;
       const fillColor = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF9FAFC';
 
-      const stCounts = { '1B': 0, '1.5B': 0, '2B': 0, '0.7B': 0, '包饅': 0 };
+      const stCounts = makeEmptyCounts(portionKeys);
       let stGroups = 0;
       const stDetails = [];
       st.rows.forEach((item) => {
-        const s = PORTION_KEYS.reduce((a, k) => a + (item.counts[k] || 0), 0);
+        const s = portionKeys.reduce((a, k) => a + (item.counts[k] || 0), 0);
         if (s > 0) {
           stGroups += 1;
-          PORTION_KEYS.forEach((k) => { stCounts[k] += item.counts[k] || 0; });
-          const dStr = computeRowDetailText(item);
+          portionKeys.forEach((k) => { stCounts[k] += item.counts[k] || 0; });
+          const dStr = computeRowDetailText(item, portionKeys);
           if (dStr) stDetails.push(dStr);
         }
       });
-      const stTotal = PORTION_KEYS.reduce((a, k) => a + stCounts[k], 0);
+      const stTotal = portionKeys.reduce((a, k) => a + stCounts[k], 0);
       const stDetailResult = stGroups > 0 ? `共 ${stGroups} 組：${stDetails.join('、')}` : '';
 
       const s1RowList = stationRowMap.get(st.name) || [];
       let detailFormula = '""';
       if (s1RowList.length === 1) {
-        detailFormula = `IF(B${rowNum}=0,"","共 "&B${rowNum}&" 組："&'${s1Name}'!$L$${s1RowList[0]})`;
+        detailFormula = `IF(B${rowNum}=0,"","共 "&B${rowNum}&" 組："&'${s1Name}'!$${detailColL}$${s1RowList[0]})`;
       } else if (s1RowList.length > 1) {
         const concatInner = s1RowList
-          .map((rn) => `IF('${s1Name}'!$L$${rn}<>"","、"&'${s1Name}'!$L$${rn},"")`)
+          .map((rn) => `IF('${s1Name}'!$${detailColL}$${rn}<>"","、"&'${s1Name}'!$${detailColL}$${rn},"")`)
           .join('&');
         detailFormula = `IF(B${rowNum}=0,"","共 "&B${rowNum}&" 組："&MID(${concatInner},2,1000))`;
       }
@@ -646,35 +657,29 @@
         result: stGroups
       };
 
-      const s1QtyCols = ['G', 'H', 'I', 'J', 'K'];
-      PORTION_KEYS.forEach((k, kIdx) => {
-        const qCol = s1QtyCols[kIdx];
+      portionKeys.forEach((k, kIdx) => {
+        const qCol = colNumToLetter(7 + kIdx);
         row.getCell(3 + kIdx).value = {
           formula: `SUMIFS('${s1Name}'!$${qCol}$${st.rangeStart}:$${qCol}$${st.rangeEnd},'${s1Name}'!$A$${st.rangeStart}:$A$${st.rangeEnd},A${rowNum})`,
           result: stCounts[k]
         };
       });
 
-      row.getCell(8).value = { formula: `SUM(C${rowNum}:G${rowNum})`, result: stTotal };
-      row.getCell(9).value = { formula: detailFormula, result: stDetailResult };
+      row.getCell(s2TotalColIdx).value = { formula: `SUM(C${rowNum}:${s2LastQtyColL}${rowNum})`, result: stTotal };
+      row.getCell(s2DetailColIdx).value = { formula: detailFormula, result: stDetailResult };
 
-      for (let c = 1; c <= 9; c++) {
-        const isNum = c >= 2 && c <= 8;
+      for (let c = 1; c <= s2DetailColIdx; c++) {
+        const isNum = c >= 2 && c <= s2TotalColIdx;
         styleCell(row.getCell(c), {
-          font: { size: 10, bold: c === 1 || c === 8, color: { argb: 'FF000000' } },
+          font: { size: 10, bold: c === 1 || c === s2TotalColIdx, color: { argb: 'FF000000' } },
           fill: fillColor,
-          alignment: {
-            vertical: 'middle',
-            horizontal: c === 9 ? 'left' : 'center',
-            wrapText: c === 9
-          },
+          alignment: { vertical: 'middle', horizontal: c === s2DetailColIdx ? 'left' : 'center', wrapText: c === s2DetailColIdx },
           border: THIN_BORDER,
           numFmt: isNum ? '#,##0' : undefined
         });
       }
     });
 
-    // Sheet 2 Grand Total Row
     const lastStationRow = r2 - 1;
     const tot2Row = r2;
     const t2 = ws2.getRow(tot2Row);
@@ -683,25 +688,24 @@
     t2.getCell(1).value = '全場總計';
     t2.getCell(2).value = { formula: `SUM(B5:B${lastStationRow})`, result: grandGroups };
 
-    const s2Cols = ['C', 'D', 'E', 'F', 'G'];
-    PORTION_KEYS.forEach((k, idx) => {
-      const colL = s2Cols[idx];
+    portionKeys.forEach((k, idx) => {
+      const colL = colNumToLetter(3 + idx);
       t2.getCell(3 + idx).value = { formula: `SUM(${colL}5:${colL}${lastStationRow})`, result: grandCounts[k] };
     });
 
-    t2.getCell(8).value = { formula: `SUM(H5:H${lastStationRow})`, result: grandTotalMeals };
-    t2.getCell(9).value = {
-      formula: `"自取 "&H5&" 份 ＋ 義工教室 "&H6&" 份 ＋ 外送地點 "&SUM(H7:H${lastStationRow})&" 份"`,
+    t2.getCell(s2TotalColIdx).value = { formula: `SUM(${s2TotalColL}5:${s2TotalColL}${lastStationRow})`, result: grandTotalMeals };
+    t2.getCell(s2DetailColIdx).value = {
+      formula: `"自取 "&${s2TotalColL}5&" 份 ＋ 義工教室 "&${s2TotalColL}6&" 份 ＋ 外送地點 "&SUM(${s2TotalColL}7:${s2TotalColL}${lastStationRow})&" 份"`,
       result: `自取 ${z1.totalMeals} 份 ＋ 義工教室 ${z2.totalMeals} 份 ＋ 外送地點 ${z3.totalMeals} 份`
     };
 
-    for (let c = 1; c <= 9; c++) {
+    for (let c = 1; c <= s2DetailColIdx; c++) {
       styleCell(t2.getCell(c), {
         font: { bold: true, size: 11, color: { argb: 'FF800000' } },
         fill: 'FFFCE4D6',
-        alignment: { vertical: 'middle', horizontal: c === 9 ? 'left' : 'center', wrapText: c === 9 },
+        alignment: { vertical: 'middle', horizontal: c === s2DetailColIdx ? 'left' : 'center', wrapText: c === s2DetailColIdx },
         border: TOTAL_BORDER,
-        numFmt: c === 2 ? '#,##0" 組"' : c >= 3 && c <= 8 ? '#,##0' : undefined
+        numFmt: c === 2 ? '#,##0" 組"' : c >= 3 && c <= s2TotalColIdx ? '#,##0' : undefined
       });
     }
 
@@ -711,40 +715,751 @@
       fitToPage: true,
       fitToWidth: 1,
       fitToHeight: 1,
-      printArea: `A1:I${tot2Row}`,
+      printArea: `A1:${s2DetailColL}${tot2Row}`,
       margins: { left: 0.5, right: 0.5, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 }
     };
 
     return wb;
   }
 
+  // ============================================================================
+  // 報表 2：飲料與點心訂購登記表（完全比照 飲料與點心訂購登記表_15人版-v7.xlsx）
+  // ============================================================================
+  const TEA_DRINK_COLS = ['特調', '白開水', '無糖', '無咖啡因', '運動飲料', '冰飲']; // D..I
+
+  function normalizeTempLabel(raw) {
+    const s = String(raw || '').trim();
+    if (s.includes('冰') || s.includes('冷')) return '冰';
+    if (s.includes('熱')) return '熱';
+    if (s.includes('常溫')) return '常溫';
+    return '常溫';
+  }
+
+  function mapDrinkToCol(drinkName) {
+    const n = String(drinkName || '').trim();
+    if (n.includes('白開水') || n.includes('開水')) return { colIdx: 1, customNote: '' }; // E 白開水
+    if (n.includes('無糖')) return { colIdx: 2, customNote: '' }; // F 無糖
+    if (n.includes('無咖啡因')) return { colIdx: 3, customNote: '' }; // G 無咖啡因
+    if (n.includes('運動飲料')) return { colIdx: 4, customNote: '' }; // H 運動飲料
+    if (n === '冰飲' || n === '冷飲') return { colIdx: 5, customNote: '' }; // I 冰飲
+    if (n === '特調') return { colIdx: 0, customNote: '' }; // D 特調
+    return { colIdx: 0, customNote: n }; // 當日茶水、壺裝或其他歸入特調並附註原名
+  }
+
   /**
-   * 瀏覽器端下載 .xlsx 檔案
+   * 將茶水申請紀錄拆分為符合 Excel 表格的列（同筆不同溫度自動分列，點心不重複計）
    */
+  function expandTeaRowsForExcel(teaRecords) {
+    const out = [];
+
+    (teaRecords || []).forEach((rec) => {
+      const applicant = String(rec.applicant || '').trim();
+      const unit = String(rec.group || rec.unit || '').trim();
+      const pickupTime = String(rec.pickupTime || '').trim() || '午齋後';
+      const snack = Number(rec.snackCount || 0);
+      const baseNote = String(rec.notes || '').trim();
+      const rawDetails = String(rec.drinkDetails || '').trim();
+      const defaultTemp = normalizeTempLabel(rec.temperature);
+
+      const tokens = rawDetails
+        ? rawDetails.split(/[、,，;；]+/).map((s) => s.trim()).filter((s) => s && s !== '無')
+        : [];
+
+      // 依溫度分群
+      const byTemp = new Map();
+      tokens.forEach((tok) => {
+        // 支援「白開水(常溫) 1B」或「運動飲料(冷) 1.5B」或「特調 1B」
+        let name = tok;
+        let temp = defaultTemp;
+        let qty = 1;
+
+        const mQty = name.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*[Bb]?$/);
+        if (mQty) {
+          name = mQty[1].trim();
+          qty = Number(mQty[2]) || 1;
+        }
+        const mTemp = name.match(/^(.+?)\s*[（(]([^)）]+)[)）]$/);
+        if (mTemp) {
+          name = mTemp[1].trim();
+          temp = normalizeTempLabel(mTemp[2]);
+        } else if (name.includes('冰') || name.includes('冷')) {
+          temp = '冰';
+        } else if (name.includes('熱')) {
+          temp = '熱';
+        }
+
+        if (!byTemp.has(temp)) {
+          byTemp.set(temp, { cols: [0, 0, 0, 0, 0, 0], extraNotes: [] });
+        }
+        const bucket = byTemp.get(temp);
+        const mapped = mapDrinkToCol(name);
+        bucket.cols[mapped.colIdx] = Math.round((bucket.cols[mapped.colIdx] + qty) * 100) / 100;
+        if (mapped.customNote) {
+          bucket.extraNotes.push(`${mapped.customNote}${qty}B`);
+        }
+      });
+
+      if (byTemp.size === 0) {
+        if (snack > 0 || baseNote) {
+          out.push({
+            applicant,
+            unit,
+            cols: [0, 0, 0, 0, 0, 0],
+            temp: '',
+            snack,
+            pickupTime,
+            notes: baseNote
+          });
+        }
+        return;
+      }
+
+      let isFirst = true;
+      byTemp.forEach((bucket, temp) => {
+        const noteParts = [];
+        if (bucket.extraNotes.length) noteParts.push(bucket.extraNotes.join('、'));
+        if (isFirst && baseNote) noteParts.push(baseNote);
+        out.push({
+          applicant,
+          unit,
+          cols: bucket.cols,
+          temp,
+          snack: isFirst ? snack : 0,
+          pickupTime,
+          notes: noteParts.join('；')
+        });
+        isFirst = false;
+      });
+    });
+
+    return out;
+  }
+
+  function buildTeaWorkbook({ dateStr, teaRecords = [] }) {
+    const ExcelJS = getExcelJS();
+    const wb = new ExcelJS.Workbook();
+    wb.creator = '南海寺用餐回報及統計系統';
+    wb.created = new Date();
+    wb.calcProperties.fullCalcOnLoad = true;
+
+    const { y, m, d } = parseDateParts(dateStr);
+    const wk = weekdayZh(y, m, d);
+
+    const ws = wb.addWorksheet('飲料與點心訂購登記表', { views: [{ showGridLines: true }] });
+    ws.columns = [
+      { width: 7 },    // A 編號
+      { width: 11 },   // B 姓名
+      { width: 12 },   // C 單位
+      { width: 9.5 },  // D 特調
+      { width: 9.5 },  // E 白開水
+      { width: 9.5 },  // F 無糖
+      { width: 10.5 }, // G 無咖啡因
+      { width: 10.5 }, // H 運動飲料
+      { width: 9.5 },  // I 冰飲
+      { width: 13.5 }, // J 溫度
+      { width: 11 },   // K 飲料數量(B)
+      { width: 11 },   // L 點心(份)
+      { width: 15.5 }, // M 領取時間
+      { width: 22 }    // N 備註
+    ];
+
+    ws.getRow(1).height = 30;
+    ws.getRow(2).height = 22.05;
+    ws.getRow(3).height = 28.05;
+    ws.getRow(4).height = 34.05;
+
+    ws.mergeCells('A1:N1');
+    ws.mergeCells('A2:E2');
+    ws.mergeCells('F2:I2');
+    ws.mergeCells('J2:N2');
+    ws.mergeCells('A3:N3');
+
+    ws.getCell('A1').value = '🥤 飲料與點心訂購登記表';
+    styleCell(ws.getCell('A1'), {
+      font: { bold: true, size: 15, color: { argb: 'FFFFFFFF' } },
+      fill: 'FF2F5597',
+      alignment: { vertical: 'middle', horizontal: 'center' }
+    });
+
+    ws.getCell('A2').value = '活動 / 主辦單位：南海寺每日護淨回報';
+    ws.getCell('F2').value = `訂購日期：${y} 年 ${String(m).padStart(2, '0')} 月 ${String(d).padStart(2, '0')} 日 (${wk})`;
+    ws.getCell('J2').value = '預計送達時間：____ : ____';
+    ['A2', 'F2', 'J2'].forEach((addr) => {
+      styleCell(ws.getCell(addr), {
+        font: { bold: true, size: 10, color: { argb: 'FF1F4E78' } },
+        alignment: { vertical: 'middle', horizontal: 'left' }
+      });
+    });
+
+    ws.getCell('A3').value =
+      '💡 填寫說明：請填寫姓名與單位，於飲料欄位填入「數量（單位 B）」並於「溫度」欄選擇【冰 / 常溫 / 熱】；若有需要點心請於「點心」欄填入數量（單位：份），最後選擇「領取時間」【早齋後 / 午齋後】。';
+    styleCell(ws.getCell('A3'), {
+      font: { size: 9.5, color: { argb: 'FF595959' } },
+      fill: 'FFF2F2F2',
+      alignment: { vertical: 'middle', horizontal: 'left', wrapText: true },
+      border: THIN_BORDER
+    });
+
+    const headers = [
+      '編號',
+      '姓名',
+      '單位',
+      '特調',
+      '白開水',
+      '無糖',
+      '無咖啡因',
+      '運動飲料',
+      '冰飲',
+      '溫度\n(冰/常溫/熱)',
+      '飲料數量\n(B)',
+      '點心\n(份)',
+      '領取時間\n(早齋後/午齋後)',
+      '備註'
+    ];
+    headers.forEach((h, idx) => {
+      const cell = ws.getRow(4).getCell(idx + 1);
+      cell.value = h;
+      styleCell(cell, {
+        font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
+        fill: idx === 11 ? 'FFC55A11' : 'FF2F5597',
+        alignment: { vertical: 'middle', horizontal: 'center', wrapText: true },
+        border: THIN_BORDER
+      });
+    });
+
+    const expanded = expandTeaRowsForExcel(teaRecords);
+    const minDataRows = Math.max(15, expanded.length);
+    const dataStart = 5;
+    const dataEnd = dataStart + minDataRows - 1;
+
+    for (let i = 0; i < minDataRows; i++) {
+      const r = dataStart + i;
+      const row = ws.getRow(r);
+      row.height = 22.95;
+      const item = expanded[i] || null;
+      const fill = i % 2 === 0 ? 'FFFFFFFF' : 'FFF9FBFC';
+
+      row.getCell(1).value = i + 1;
+      row.getCell(2).value = item ? item.applicant : '';
+      row.getCell(3).value = item ? item.unit : '';
+
+      let rowDrinkSum = 0;
+      for (let k = 0; k < 6; k++) {
+        const v = item ? item.cols[k] : 0;
+        row.getCell(4 + k).value = v > 0 ? v : null;
+        rowDrinkSum = Math.round((rowDrinkSum + v) * 100) / 100;
+      }
+
+      row.getCell(10).value = item ? item.temp : '';
+      row.getCell(11).value = {
+        formula: `IF(SUM(D${r}:I${r})=0,"",SUM(D${r}:I${r}))`,
+        result: rowDrinkSum > 0 ? rowDrinkSum : ''
+      };
+      row.getCell(12).value = item && item.snack > 0 ? item.snack : null;
+      row.getCell(13).value = item ? item.pickupTime : '';
+      row.getCell(14).value = item ? item.notes : '';
+
+      for (let c = 1; c <= 14; c++) {
+        const isNum = (c >= 4 && c <= 9) || c === 11 || c === 12;
+        styleCell(row.getCell(c), {
+          font: { size: 10, bold: c === 11 || c === 12, color: { argb: c === 12 ? 'FFC55A11' : 'FF000000' } },
+          fill: c === 12 ? 'FFFFF8F3' : fill,
+          alignment: { vertical: 'middle', horizontal: c === 14 ? 'left' : 'center', wrapText: c === 14 },
+          border: THIN_BORDER,
+          numFmt: isNum ? '0.##' : undefined
+        });
+      }
+    }
+
+    // 預先計算緩存值供統計列使用
+    function calcBucket(pickup, temp) {
+      const cols = [0, 0, 0, 0, 0, 0];
+      expanded.forEach((it) => {
+        if (it.pickupTime === pickup && it.temp === temp) {
+          for (let k = 0; k < 6; k++) cols[k] = Math.round((cols[k] + it.cols[k]) * 100) / 100;
+        }
+      });
+      const sum = Math.round(cols.reduce((a, b) => a + b, 0) * 100) / 100;
+      return { cols, sum };
+    }
+
+    function calcSnackSum(pickup) {
+      return expanded.reduce((acc, it) => acc + (it.pickupTime === pickup ? Number(it.snack || 0) : 0), 0);
+    }
+
+    let cur = dataEnd + 1;
+    function writeSessionSummary(pickupLabel) {
+      const hdrRow = cur++;
+      ws.getRow(hdrRow).height = 24;
+      ws.mergeCells(`A${hdrRow}:N${hdrRow}`);
+      ws.getCell(`A${hdrRow}`).value = `⏰ 【${pickupLabel}】餐廳備餐統計表`;
+      for (let c = 1; c <= 14; c++) {
+        styleCell(ws.getRow(hdrRow).getCell(c), {
+          font: { bold: true, size: 11, color: { argb: 'FF1F4E78' } },
+          fill: 'FFD9E1F2',
+          alignment: { vertical: 'middle', horizontal: 'left' },
+          border: THIN_BORDER
+        });
+      }
+
+      const tempDefs = [
+        { label: `${pickupLabel}｜冰飲`, temp: '冰', fill: 'FFE8F4F8' },
+        { label: `${pickupLabel}｜常溫飲`, temp: '常溫', fill: 'FFF2F8E8' },
+        { label: `${pickupLabel}｜熱飲`, temp: '熱', fill: 'FFFDF2E9' }
+      ];
+
+      const tStart = cur;
+      const sessionCols = [0, 0, 0, 0, 0, 0];
+      tempDefs.forEach((td) => {
+        const r = cur++;
+        ws.getRow(r).height = 22.05;
+        ws.mergeCells(`A${r}:C${r}`);
+        const calc = calcBucket(pickupLabel, td.temp);
+        for (let k = 0; k < 6; k++) sessionCols[k] = Math.round((sessionCols[k] + calc.cols[k]) * 100) / 100;
+
+        ws.getRow(r).getCell(1).value = td.label;
+        for (let k = 0; k < 6; k++) {
+          const colL = colNumToLetter(4 + k);
+          ws.getRow(r).getCell(4 + k).value = {
+            formula: `SUMIFS(${colL}$${dataStart}:${colL}$${dataEnd},$J$${dataStart}:$J$${dataEnd},"${td.temp}",$M$${dataStart}:$M$${dataEnd},"${pickupLabel}")`,
+            result: calc.cols[k]
+          };
+        }
+        ws.getRow(r).getCell(10).value = td.temp;
+        ws.getRow(r).getCell(11).value = { formula: `SUM(D${r}:I${r})`, result: calc.sum };
+        ws.getRow(r).getCell(12).value = '—';
+        ws.getRow(r).getCell(13).value = pickupLabel;
+        ws.getRow(r).getCell(14).value = '';
+
+        for (let c = 1; c <= 14; c++) {
+          styleCell(ws.getRow(r).getCell(c), {
+            font: { size: 10, bold: c === 1 || c === 11, color: { argb: 'FF000000' } },
+            fill: td.fill,
+            alignment: { vertical: 'middle', horizontal: 'center' },
+            border: THIN_BORDER,
+            numFmt: (c >= 4 && c <= 9) || c === 11 ? '0.##' : undefined
+          });
+        }
+      });
+
+      const tEnd = cur - 1;
+      const subRow = cur++;
+      ws.getRow(subRow).height = 25.05;
+      ws.mergeCells(`A${subRow}:C${subRow}`);
+      const sessionSum = Math.round(sessionCols.reduce((a, b) => a + b, 0) * 100) / 100;
+      const snackSum = calcSnackSum(pickupLabel);
+
+      ws.getRow(subRow).getCell(1).value = `【${pickupLabel}】小計`;
+      for (let k = 0; k < 6; k++) {
+        const colL = colNumToLetter(4 + k);
+        ws.getRow(subRow).getCell(4 + k).value = { formula: `SUM(${colL}${tStart}:${colL}${tEnd})`, result: sessionCols[k] };
+      }
+      ws.getRow(subRow).getCell(10).value = '全部溫度';
+      ws.getRow(subRow).getCell(11).value = { formula: `SUM(D${subRow}:I${subRow})`, result: sessionSum };
+      ws.getRow(subRow).getCell(12).value = {
+        formula: `SUMIFS($L$${dataStart}:$L$${dataEnd},$M$${dataStart}:$M$${dataEnd},"${pickupLabel}")`,
+        result: snackSum
+      };
+      ws.getRow(subRow).getCell(13).value = pickupLabel;
+      ws.getRow(subRow).getCell(14).value = `${pickupLabel}飲料(B)與點心(份)`;
+
+      for (let c = 1; c <= 14; c++) {
+        styleCell(ws.getRow(subRow).getCell(c), {
+          font: { bold: true, size: 10, color: { argb: c === 12 ? 'FFC55A11' : 'FF1F4E78' } },
+          fill: 'FFD9E1F2',
+          alignment: { vertical: 'middle', horizontal: 'center' },
+          border: SUBTOTAL_BORDER,
+          numFmt: (c >= 4 && c <= 9) || c === 11 || c === 12 ? '0.##' : undefined
+        });
+      }
+
+      return { subRow, cols: sessionCols, sum: sessionSum, snackSum };
+    }
+
+    const sMorning = writeSessionSummary('早齋後');
+    const sNoon = writeSessionSummary('午齋後');
+
+    const totalRow = cur;
+    ws.getRow(totalRow).height = 28.05;
+    ws.mergeCells(`A${totalRow}:C${totalRow}`);
+    const grandDrinkCols = sMorning.cols.map((v, i) => Math.round((v + sNoon.cols[i]) * 100) / 100);
+    const grandDrinkSum = Math.round((sMorning.sum + sNoon.sum) * 100) / 100;
+    const grandSnackSum = sMorning.snackSum + sNoon.snackSum;
+
+    ws.getRow(totalRow).getCell(1).value = '【全天總計】早齋後 + 午齋後';
+    for (let k = 0; k < 6; k++) {
+      const colL = colNumToLetter(4 + k);
+      ws.getRow(totalRow).getCell(4 + k).value = { formula: `${colL}${sMorning.subRow}+${colL}${sNoon.subRow}`, result: grandDrinkCols[k] };
+    }
+    ws.getRow(totalRow).getCell(10).value = '全時段';
+    ws.getRow(totalRow).getCell(11).value = { formula: `SUM(D${totalRow}:I${totalRow})`, result: grandDrinkSum };
+    ws.getRow(totalRow).getCell(12).value = { formula: `L${sMorning.subRow}+L${sNoon.subRow}`, result: grandSnackSum };
+    ws.getRow(totalRow).getCell(13).value = '全天合計';
+    ws.getRow(totalRow).getCell(14).value = '全天飲料(B)與點心(份)核對';
+
+    for (let c = 1; c <= 14; c++) {
+      styleCell(ws.getRow(totalRow).getCell(c), {
+        font: { bold: true, size: 11, color: { argb: 'FF800000' } },
+        fill: 'FFFCE4D6',
+        alignment: { vertical: 'middle', horizontal: 'center' },
+        border: TOTAL_BORDER,
+        numFmt: (c >= 4 && c <= 9) || c === 11 || c === 12 ? '0.##' : undefined
+      });
+    }
+
+    ws.pageSetup = {
+      orientation: 'landscape',
+      paperSize: 9,
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 1,
+      printArea: `A1:N${totalRow}`,
+      margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 }
+    };
+
+    return wb;
+  }
+
+  // ============================================================================
+  // 報表 3：取餐登記表（實名制簽到表，完全比照 取餐登記表.pdf）
+  // 規則：
+  // - 依送餐地點分別建立工作表
+  // - 每排最多 14 組（B~O）、每組最多 10 列姓名；單組超過 10 人拆為 組名(1)、組名(2)...
+  // - 超過 14 組自動往下排成第二排（第三排...）
+  // - 欄寬：A、P 欄 51px (width 6.8)；B~O 欄 88px (width 12)
+  // - 列高與字體：第 1 列高 40（字 16pt）、第 2 列高 29（字 11pt）、其餘列高 33（字 14pt）
+  // - 人名超過 4 個字時，字體自動縮小為 13pt
+  // ============================================================================
+  function splitRosterNames(raw) {
+    return String(raw || '')
+      .split(/[、,，;；\n\r]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function sanitizeSheetName(name, usedNames) {
+    let base = String(name || '未分類').replace(/[\\\/\?\*\[\]:]/g, '').trim() || '未分類';
+    if (base.length > 28) base = base.slice(0, 28);
+    let candidate = base;
+    let i = 2;
+    while (usedNames.has(candidate)) {
+      candidate = `${base}_${i++}`;
+    }
+    usedNames.add(candidate);
+    return candidate;
+  }
+
+  function buildPickupRosterWorkbook({ dateStr, mealType = '午齋', records = [] }) {
+    const ExcelJS = getExcelJS();
+    const wb = new ExcelJS.Workbook();
+    wb.creator = '南海寺用餐回報及統計系統';
+    wb.created = new Date();
+    wb.calcProperties.fullCalcOnLoad = true;
+
+    const { y, m, d } = parseDateParts(dateStr);
+    const wk = weekdayZh(y, m, d);
+
+    const active = (records || []).filter((r) => Number(r.mealCount || 0) > 0);
+
+    // 依送餐地點分群（優先順序：義工教室、自取、外送路線、其他）
+    const locMap = new Map();
+    active.forEach((rec) => {
+      const loc = String(rec.location || '義工教室').trim() || '義工教室';
+      if (!locMap.has(loc)) locMap.set(loc, []);
+      locMap.get(loc).push(rec);
+    });
+
+    if (locMap.size === 0) {
+      locMap.set('義工教室', []);
+    }
+
+    const orderedLocs = [];
+    ['義工教室', '自取', ...DEFAULT_ROUTE_STATIONS].forEach((loc) => {
+      if (locMap.has(loc)) orderedLocs.push(loc);
+    });
+    locMap.forEach((_, loc) => {
+      if (!orderedLocs.includes(loc)) orderedLocs.push(loc);
+    });
+
+    const usedSheetNames = new Set();
+    const MAX_GROUPS_PER_BAND = 14;
+    const MAX_NAMES_PER_COL = 10;
+
+    orderedLocs.forEach((location) => {
+      const locRecords = locMap.get(location) || [];
+      const sheetName = sanitizeSheetName(location, usedSheetNames);
+      const ws = wb.addWorksheet(sheetName, { views: [{ showGridLines: true }] });
+
+      // 欄寬：A、P 欄 51px (~6.8 wch)；B~O 欄 88px (~12 wch)
+      ws.columns = [
+        { width: 6.8 }, // A
+        ...Array.from({ length: 14 }, () => ({ width: 12 })), // B~O
+        { width: 6.8 }  // P
+      ];
+
+      // 第 1 列：標題（高 40，字 16pt）
+      ws.getRow(1).height = 40;
+      ws.mergeCells('A1:P1');
+      ws.getCell('A1').value = `${m}月${d}日 (${wk}) 【${location}】 ${mealType}取餐登記表`;
+      for (let c = 1; c <= 16; c++) {
+        styleCell(ws.getRow(1).getCell(c), {
+          font: { bold: true, size: 16, color: { argb: 'FF1F4E78' } },
+          fill: 'FFD9E1F2',
+          alignment: { vertical: 'middle', horizontal: 'center' },
+          border: DARK_BORDER
+        });
+      }
+
+      // 第 2 列：溫馨提示（高 29，字 11pt）
+      ws.getRow(2).height = 29;
+      ws.mergeCells('A2:P2');
+      ws.getCell('A2').value =
+        '親愛的義工們安好！請大家取餐前，於您的姓名後方「打勾」，再取用餐盒。若沒找到您的名字，請聯絡您所屬組別的護淨協助用餐，感恩！';
+      for (let c = 1; c <= 16; c++) {
+        styleCell(ws.getRow(2).getCell(c), {
+          font: { size: 11, color: { argb: 'FF333333' } },
+          fill: 'FFFFFFFF',
+          alignment: { vertical: 'middle', horizontal: 'center', wrapText: true },
+          border: DARK_BORDER
+        });
+      }
+
+      // 依組別彙整名單並標註特殊需求 ★
+      const groupEntriesMap = new Map();
+      let specialCount = 0;
+
+      locRecords.forEach((rec) => {
+        const gName = String(rec.group || rec.applicant || '未填組別').trim();
+        if (!groupEntriesMap.has(gName)) groupEntriesMap.set(gName, []);
+        const names = splitRosterNames(rec.mealNames);
+        const count = names.length > 0 ? names.length : Number(rec.mealCount || 0);
+        const finalNames = names.length > 0 ? names : Array.from({ length: count }, (_, i) => `${gName}${i + 1}`);
+
+        const normPortion = normalizePortionKey(rec.portion);
+        const isSpecial =
+          normPortion !== '1' ||
+          Boolean(String(rec.needs || '').trim()) ||
+          Boolean(String(rec.utensils || '').trim());
+
+        finalNames.forEach((n) => {
+          if (isSpecial) specialCount += 1;
+          groupEntriesMap.get(gName).push({
+            rawName: n,
+            displayName: isSpecial ? `${n} ★` : n
+          });
+        });
+      });
+
+      const uniqueGroupCount = groupEntriesMap.size;
+
+      // 單組超過 10 人自動拆為 組名(1)、組名(2)...
+      const columnsData = [];
+      groupEntriesMap.forEach((entries, gName) => {
+        if (entries.length <= MAX_NAMES_PER_COL) {
+          columnsData.push({ label: gName, entries });
+        } else {
+          const totalChunks = Math.ceil(entries.length / MAX_NAMES_PER_COL);
+          for (let i = 0; i < totalChunks; i++) {
+            columnsData.push({
+              label: `${gName}(${i + 1})`,
+              entries: entries.slice(i * MAX_NAMES_PER_COL, (i + 1) * MAX_NAMES_PER_COL)
+            });
+          }
+        }
+      });
+
+      // 依每排最多 14 組切分成多個 Band（至少 1 排）
+      const bands = [];
+      if (columnsData.length === 0) {
+        bands.push([]);
+      } else {
+        for (let i = 0; i < columnsData.length; i += MAX_GROUPS_PER_BAND) {
+          bands.push(columnsData.slice(i, i + MAX_GROUPS_PER_BAND));
+        }
+      }
+
+      let curRow = 3;
+      const subtotalRefs = [];
+      let totalPeople = 0;
+
+      bands.forEach((bandCols) => {
+        const groupRowNum = curRow++;
+        const countRowNum = curRow++;
+        const nameStartRow = curRow;
+        const nameEndRow = curRow + MAX_NAMES_PER_COL - 1;
+        curRow = nameEndRow + 1;
+
+        const gRow = ws.getRow(groupRowNum);
+        const cRow = ws.getRow(countRowNum);
+        gRow.height = 33;
+        cRow.height = 33;
+
+        gRow.getCell(1).value = '組別';
+        cRow.getCell(1).value = '人數';
+        gRow.getCell(16).value = '小計';
+
+        let bandSum = 0;
+        for (let i = 0; i < MAX_GROUPS_PER_BAND; i++) {
+          const colIdx = 2 + i;
+          const colObj = bandCols[i];
+          if (colObj) {
+            gRow.getCell(colIdx).value = colObj.label;
+            cRow.getCell(colIdx).value = colObj.entries.length;
+            bandSum += colObj.entries.length;
+          } else {
+            gRow.getCell(colIdx).value = '';
+            cRow.getCell(colIdx).value = null;
+          }
+        }
+
+        totalPeople += bandSum;
+        subtotalRefs.push(`P${countRowNum}`);
+        cRow.getCell(16).value = {
+          formula: `SUM(B${countRowNum}:O${countRowNum})`,
+          result: bandSum
+        };
+
+        // 套用組別列與人數列樣式（列高 33、字 14pt）
+        for (let c = 1; c <= 16; c++) {
+          const gLabel = String(gRow.getCell(c).value || '');
+          styleCell(gRow.getCell(c), {
+            font: { bold: true, size: gLabel.length > 4 ? 13 : 14, color: { argb: 'FF000000' } },
+            fill: 'FFEAEEF7',
+            alignment: { vertical: 'middle', horizontal: 'center', wrapText: true },
+            border: DARK_BORDER
+          });
+          styleCell(cRow.getCell(c), {
+            font: { bold: c === 1 || c === 16, size: 14, color: { argb: 'FF000000' } },
+            fill: c === 1 || c === 16 ? 'FFF5F7FA' : 'FFFFFFFF',
+            alignment: { vertical: 'middle', horizontal: 'center' },
+            border: DARK_BORDER,
+            numFmt: c >= 2 && c <= 16 ? '#,##0' : undefined
+          });
+        }
+
+        // 姓名 10 列（列高 33、一般字 14pt，超過 4 字自動縮為 13pt）
+        ws.mergeCells(`A${nameStartRow}:A${nameEndRow}`);
+        ws.mergeCells(`P${nameStartRow}:P${nameEndRow}`);
+
+        for (let offset = 0; offset < MAX_NAMES_PER_COL; offset++) {
+          const rNum = nameStartRow + offset;
+          const nRow = ws.getRow(rNum);
+          nRow.height = 33;
+
+          if (offset === 0) {
+            nRow.getCell(1).value = '姓名';
+            nRow.getCell(16).value = '';
+          }
+
+          for (let i = 0; i < MAX_GROUPS_PER_BAND; i++) {
+            const colIdx = 2 + i;
+            const colObj = bandCols[i];
+            const entry = colObj && colObj.entries[offset] ? colObj.entries[offset] : null;
+            const text = entry ? entry.displayName : '';
+            const charLen = entry ? entry.rawName.replace(/\s+/g, '').length : 0;
+            const fontSize = charLen > 4 ? 13 : 14;
+
+            const cell = nRow.getCell(colIdx);
+            cell.value = text;
+            styleCell(cell, {
+              font: { size: fontSize, color: { argb: 'FF000000' } },
+              fill: 'FFFFFFFF',
+              alignment: { vertical: 'middle', horizontal: 'left', indent: 1 },
+              border: DARK_BORDER
+            });
+          }
+
+          styleCell(nRow.getCell(1), {
+            font: { bold: true, size: 14, color: { argb: 'FF000000' } },
+            fill: 'FFF5F7FA',
+            alignment: { vertical: 'middle', horizontal: 'center' },
+            border: DARK_BORDER
+          });
+          styleCell(nRow.getCell(16), {
+            font: { size: 14, color: { argb: 'FF000000' } },
+            fill: 'FFFFFFFF',
+            alignment: { vertical: 'middle', horizontal: 'center' },
+            border: DARK_BORDER
+          });
+        }
+      });
+
+      // 底部總計列（高 33、字 14pt）
+      const footerRowNum = curRow;
+      const fRow = ws.getRow(footerRowNum);
+      fRow.height = 33;
+      ws.mergeCells(`A${footerRowNum}:C${footerRowNum}`);
+      ws.mergeCells(`D${footerRowNum}:G${footerRowNum}`);
+      ws.mergeCells(`H${footerRowNum}:K${footerRowNum}`);
+      ws.mergeCells(`L${footerRowNum}:P${footerRowNum}`);
+
+      fRow.getCell(1).value = `【${location}】總計`;
+      fRow.getCell(4).value = `單位合計：${uniqueGroupCount} 組`;
+      fRow.getCell(8).value = {
+        formula: `"人數合計："&(${subtotalRefs.join('+')})&" 人"`,
+        result: `人數合計：${totalPeople} 人`
+      };
+      fRow.getCell(12).value = `※ 姓名後方標註「★」者為特殊需求（共 ${specialCount} 筆）`;
+
+      for (let c = 1; c <= 16; c++) {
+        styleCell(fRow.getCell(c), {
+          font: { bold: c < 12, size: c >= 12 ? 12 : 14, color: { argb: 'FF1F4E78' } },
+          fill: 'FFF2F2F2',
+          alignment: { vertical: 'middle', horizontal: c >= 12 ? 'right' : 'center' },
+          border: DARK_BORDER
+        });
+      }
+
+      ws.pageSetup = {
+        orientation: 'landscape',
+        paperSize: 9,
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 1,
+        printArea: `A1:P${footerRowNum}`,
+        margins: { left: 0.25, right: 0.25, top: 0.35, bottom: 0.35, header: 0.2, footer: 0.2 }
+      };
+    });
+
+    return wb;
+  }
+
+  // ==================== 瀏覽器下載入口 ====================
   async function downloadDailyMealExcel({ dateStr, mealType = '午齋', records = [] }) {
     const wb = buildWorkbook({ dateStr, mealType, records });
     const { m, d } = parseDateParts(dateStr);
     const mmdd = `${String(m).padStart(2, '0')}${String(d).padStart(2, '0')}`;
     const filename = `${mmdd}${mealType}登記及配送明細表.xlsx`;
+    triggerDownload(await wb.xlsx.writeBuffer(), filename);
+    return filename;
+  }
 
-    const buffer = await wb.xlsx.writeBuffer();
-    const blob = new Blob([buffer], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  async function downloadTeaSnackExcel({ dateStr, teaRecords = [] }) {
+    const wb = buildTeaWorkbook({ dateStr, teaRecords });
+    const { m, d } = parseDateParts(dateStr);
+    const mmdd = `${String(m).padStart(2, '0')}${String(d).padStart(2, '0')}`;
+    const filename = `${mmdd}飲料與點心訂購登記表.xlsx`;
+    triggerDownload(await wb.xlsx.writeBuffer(), filename);
+    return filename;
+  }
+
+  async function downloadPickupRosterExcel({ dateStr, mealType = '午齋', records = [] }) {
+    const wb = buildPickupRosterWorkbook({ dateStr, mealType, records });
+    const { m, d } = parseDateParts(dateStr);
+    const mmdd = `${String(m).padStart(2, '0')}${String(d).padStart(2, '0')}`;
+    const filename = `${mmdd}${mealType}取餐登記表.xlsx`;
+    triggerDownload(await wb.xlsx.writeBuffer(), filename);
     return filename;
   }
 
   return {
     buildWorkbook,
+    buildTeaWorkbook,
+    buildPickupRosterWorkbook,
     downloadDailyMealExcel,
-    aggregateRecords
+    downloadTeaSnackExcel,
+    downloadPickupRosterExcel,
+    aggregateRecords,
+    expandTeaRowsForExcel
   };
 });

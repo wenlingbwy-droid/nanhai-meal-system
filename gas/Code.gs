@@ -2,15 +2,15 @@
  * 南海寺用餐回報及統計系統 — Google Apps Script 後端 API
  * 對應試算表：https://docs.google.com/spreadsheets/d/1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig/edit
  *
- * 【部署步驟】
- * 1. 開啟上述 Google 試算表，點選上方選單「擴充功能」→「Apps Script」。
- * 2. 將本檔案完整內容貼入 Code.gs 並按 Ctrl+S 儲存。
- * 3. 點選右上角「部署」→「新增部署作業」→ 類型選「網路應用程式」：
- *    - 說明：南海寺用餐回報 API
- *    - 執行身分：我
- *    - 誰可以存取：所有人
- * 4. 授權完成後，複製產出的「網路應用程式網址」（結尾為 /exec），
- *    貼至前端網頁的「⚙️ 連線設定」中儲存即可即時讀寫試算表！
+ * 工作表：
+ * - 「清單」：各欄位下拉與按鈕選項
+ * - 「申請人清單」：申請人與負責組別對應
+ * - 「用餐回報」：入寺與用餐回報紀錄
+ * - 「茶水申請」：茶水飲料與點心申請紀錄（支援獨立申請與用餐回報步驟3自動同步）
+ *
+ * 【更新部署不換網址步驟】
+ * 1. 貼入最新 Code.gs 並儲存。
+ * 2. 點「部署 → 管理部署作業 → 編輯（鉛筆）→ 版本選『建立新版本』→ 部署」。
  */
 
 const FALLBACK_SPREADSHEET_ID = '1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig';
@@ -20,10 +20,10 @@ const LOCK_HOUR = 7; // 當日早上 07:00 鎖定異動
 const SHEET_NAMES = {
   LISTS: '清單',
   APPLICANTS: '申請人清單',
-  REPORTS: '用餐回報'
+  REPORTS: '用餐回報',
+  TEA: '茶水申請'
 };
 
-// 用餐回報工作表標準欄位（若現有工作表已有自訂欄位順序，系統會自動依標題對應，不會破壞現有欄位）
 const REPORT_HEADERS = [
   '申請人',
   '組別',
@@ -44,19 +44,32 @@ const REPORT_HEADERS = [
   '紀錄ID'
 ];
 
-// 預設選項（當「清單」工作表尚未建置某欄位時之備援）
+const TEA_HEADERS = [
+  '申請人',
+  '單位',
+  '日期',
+  '領取時間',
+  '飲料項目明細',
+  '溫度',
+  '飲料總量(B)',
+  '點心(份)',
+  '備註',
+  '最後異動時間',
+  '紀錄ID',
+  '來源'
+];
+
 const DEFAULT_LISTS = {
   申請人: [],
   身份: ['義工', '法師', '貴賓', '常住', '護淨'],
   餐別: ['早齋', '午齋', '藥石'],
-  餐量: ['1B', '1.5B', '2B', '0.7B', '包饅'],
+  餐量: ['0.5', '0.7', '1', '1.5', '2'],
   用餐需求: ['X湯', 'X水果', 'X副食', 'X奶製品', '貴賓', '外帶', '自備餐盒'],
   送餐地點: ['自取', '義工教室', '巡查亭', '客1', '客2', '簡報1', '簡報2', '陽光廚房', '行3', '守衛亭'],
-  飲料需求: ['當日茶水', '常溫開水', '熱開水', '冰的運動飲料', '壺裝(手調)', '瓶裝', '熱飲', '冷飲', '無咖啡因'],
+  飲料需求: ['當日茶水', '特調', '白開水', '無糖', '無咖啡因', '運動飲料', '冰飲'],
   餐具需求: ['自備餐具', '免洗筷', '免洗湯匙', '免洗筷＋湯匙']
 };
 
-// 清單標題別名對照（相容不同命名習慣）
 const LIST_HEADER_ALIASES = {
   申請人: ['申請人', '填報人', '護淨', '聯絡人'],
   身份: ['身份', '身分'],
@@ -84,9 +97,6 @@ function jsonResponse_(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-/**
- * 格式化日期為 YYYY/MM/DD（支援 Date 物件與多種日期字串）
- */
 function normalizeDateStr_(val) {
   if (!val && val !== 0) return '';
   if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
@@ -101,9 +111,6 @@ function normalizeDateStr_(val) {
   return str;
 }
 
-/**
- * 格式化時間為 YYYY/MM/DD HH:mm:ss（台灣時間）
- */
 function formatTaipeiNow_(dateObj) {
   return Utilities.formatDate(dateObj || new Date(), TIMEZONE, 'yyyy/MM/dd HH:mm:ss');
 }
@@ -116,9 +123,6 @@ function getTaipeiHour_() {
   return Number(Utilities.formatDate(new Date(), TIMEZONE, 'HH'));
 }
 
-/**
- * 檢查指定日期是否已鎖定（過去日期，或當日 07:00 以後鎖定）
- */
 function checkDateLocked_(dateStr) {
   const target = normalizeDateStr_(dateStr);
   if (!target) {
@@ -136,9 +140,6 @@ function checkDateLocked_(dateStr) {
   return { locked: false, reason: '' };
 }
 
-/**
- * 依別名找出對應的標準清單欄位鍵值
- */
 function matchListKey_(headerText) {
   const clean = String(headerText || '').trim();
   if (!clean) return null;
@@ -151,9 +152,6 @@ function matchListKey_(headerText) {
   return null;
 }
 
-/**
- * 讀取「清單」工作表（自動相容橫向欄位表頭或直向「類別｜項目」格式）
- */
 function readLists_(ss) {
   const result = {};
   for (const k in DEFAULT_LISTS) {
@@ -168,7 +166,6 @@ function readLists_(ss) {
   const values = sheet.getDataRange().getValues();
   const headers = values[0].map(function (h) { return String(h || '').trim(); });
 
-  // 偵測是否為直向「類別 / 項目」兩欄格式
   const catIdx = headers.findIndex(function (h) { return h === '類別' || h === '類型' || h === '欄位'; });
   const itemIdx = headers.findIndex(function (h) { return h === '項目' || h === '選項' || h === '名稱' || h === '值'; });
 
@@ -188,7 +185,6 @@ function readLists_(ss) {
     return { lists: result, exists: true, mode: 'vertical' };
   }
 
-  // 橫向各欄格式（第 1 列為標題，第 2 列起為選項）
   for (let c = 0; c < headers.length; c++) {
     const key = matchListKey_(headers[c]);
     if (!key) continue;
@@ -206,10 +202,6 @@ function readLists_(ss) {
   return { lists: result, exists: true, mode: 'horizontal' };
 }
 
-/**
- * 讀取「申請人清單」工作表：回傳 { applicantGroups: { 申請人: [組別...] }, allGroups: [...] }
- * 自動相容多列同申請人，或單格以頓號/逗號/分號/斜線/換行分隔多組別
- */
 function readApplicantGroups_(ss) {
   const applicantGroups = {};
   const allGroupsSet = {};
@@ -252,22 +244,19 @@ function readApplicantGroups_(ss) {
   return { applicantGroups: applicantGroups, allGroups: allGroups, exists: true };
 }
 
-/**
- * 取得或初始化「用餐回報」工作表，並確保必要標題列存在
- */
-function ensureReportSheet_(ss) {
-  let sheet = ss.getSheetByName(SHEET_NAMES.REPORTS);
+function ensureSheetHeaders_(ss, sheetName, requiredHeaders) {
+  let sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
-    sheet = ss.insertSheet(SHEET_NAMES.REPORTS);
-    sheet.appendRow(REPORT_HEADERS);
+    sheet = ss.insertSheet(sheetName);
+    sheet.appendRow(requiredHeaders);
     sheet.setFrozenRows(1);
-    return { sheet: sheet, headers: REPORT_HEADERS.slice() };
+    return { sheet: sheet, headers: requiredHeaders.slice() };
   }
 
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(REPORT_HEADERS);
+    sheet.appendRow(requiredHeaders);
     sheet.setFrozenRows(1);
-    return { sheet: sheet, headers: REPORT_HEADERS.slice() };
+    return { sheet: sheet, headers: requiredHeaders.slice() };
   }
 
   const lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -275,13 +264,12 @@ function ensureReportSheet_(ss) {
     return String(h || '').trim();
   });
 
-  // 補齊尚未存在於右側的必要欄位（不動既有欄位位置）
   const missing = [];
-  for (let i = 0; i < REPORT_HEADERS.length; i++) {
-    const h = REPORT_HEADERS[i];
+  for (let i = 0; i < requiredHeaders.length; i++) {
+    const h = requiredHeaders[i];
     if (currentHeaders.indexOf(h) === -1) {
-      // 備註別名相容
       if (h === '備註(包裝與特殊需求)' && currentHeaders.indexOf('備註') !== -1) continue;
+      if (h === '單位' && currentHeaders.indexOf('組別') !== -1) continue;
       missing.push(h);
     }
   }
@@ -293,9 +281,6 @@ function ensureReportSheet_(ss) {
   return { sheet: sheet, headers: currentHeaders };
 }
 
-/**
- * 解析人名數量（僅保留中文字與英文字）
- */
 function countNames_(raw) {
   const str = String(raw || '').trim();
   if (!str) return 0;
@@ -303,9 +288,6 @@ function countNames_(raw) {
   return parts.length;
 }
 
-/**
- * 將「用餐回報」列陣列轉成物件清單
- */
 function readReports_(ss) {
   const sheet = ss.getSheetByName(SHEET_NAMES.REPORTS);
   if (!sheet || sheet.getLastRow() <= 1) return [];
@@ -324,7 +306,7 @@ function readReports_(ss) {
   const col = {
     id: idxOf(['紀錄ID', 'ID', 'id']),
     applicant: idxOf(['申請人']),
-    group: idxOf(['組別']),
+    group: idxOf(['組別', '單位']),
     date: idxOf(['日期']),
     noMealNames: idxOf(['不用餐姓名']),
     noMealCount: idxOf(['不用餐人數']),
@@ -380,7 +362,7 @@ function readReports_(ss) {
       mealCount: parsedMealCount,
       identity: String(getVal(col.identity) || '').trim(),
       mealType: rawMealType || (parsedMealCount > 0 ? '午齋' : '不用餐'),
-      portion: rawPortion || (parsedMealCount > 0 ? '1B' : ''),
+      portion: rawPortion || (parsedMealCount > 0 ? '1' : ''),
       needs: String(getVal(col.needs) || '').trim(),
       location: String(getVal(col.location) || '').trim(),
       drink: String(getVal(col.drink) || '').trim(),
@@ -393,12 +375,155 @@ function readReports_(ss) {
   return records;
 }
 
-/**
- * GET API 入口
- * - ?action=init   讀取清單、申請人清單、伺服器時間與工作表狀態
- * - ?action=lookup&applicant=...&group=...&date=YYYY/MM/DD  查詢指定條件既有紀錄
- * - ?action=query&dateFrom=YYYY/MM/DD&dateTo=YYYY/MM/DD&mealType=...  多日期查詢與匯出資料
- */
+function readTeaRecords_(ss) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TEA);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(function (h) { return String(h || '').trim(); });
+
+  const idxOf = function (names) {
+    for (let i = 0; i < names.length; i++) {
+      const idx = headers.indexOf(names[i]);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  const col = {
+    id: idxOf(['紀錄ID', 'ID', 'id']),
+    applicant: idxOf(['申請人', '姓名']),
+    group: idxOf(['單位', '組別']),
+    date: idxOf(['日期']),
+    pickupTime: idxOf(['領取時間']),
+    drinkDetails: idxOf(['飲料項目明細', '飲料需求', '茶水需求']),
+    temperature: idxOf(['溫度']),
+    totalB: idxOf(['飲料總量(B)', '飲料數量(B)']),
+    snackCount: idxOf(['點心(份)', '點心']),
+    notes: idxOf(['備註']),
+    updatedAt: idxOf(['最後異動時間', '更新時間']),
+    source: idxOf(['來源'])
+  };
+
+  const records = [];
+  for (let r = 1; r < values.length; r++) {
+    const row = values[r];
+    const getVal = function (i) { return i === -1 ? '' : row[i]; };
+    const applicant = String(getVal(col.applicant) || '').trim();
+    const group = String(getVal(col.group) || '').trim();
+    const date = normalizeDateStr_(getVal(col.date));
+    if (!applicant && !group && !date) continue;
+
+    const updatedRaw = getVal(col.updatedAt);
+    let updatedAt = '';
+    if (Object.prototype.toString.call(updatedRaw) === '[object Date]' && !isNaN(updatedRaw.getTime())) {
+      updatedAt = formatTaipeiNow_(updatedRaw);
+    } else {
+      updatedAt = String(updatedRaw || '').trim();
+    }
+
+    records.push({
+      rowNumber: r + 1,
+      id: String(getVal(col.id) || ('TEA_ROW_' + (r + 1))).trim(),
+      applicant: applicant,
+      group: group,
+      date: date,
+      pickupTime: String(getVal(col.pickupTime) || '').trim(),
+      drinkDetails: String(getVal(col.drinkDetails) || '').trim(),
+      temperature: String(getVal(col.temperature) || '').trim(),
+      totalB: Number(getVal(col.totalB) || 0),
+      snackCount: Number(getVal(col.snackCount) || 0),
+      notes: String(getVal(col.notes) || '').trim(),
+      updatedAt: updatedAt,
+      source: String(getVal(col.source) || '獨立申請').trim()
+    });
+  }
+
+  return records;
+}
+
+function upsertTeaRecord_(ss, teaRec, nowStr, forceNew) {
+  const ensured = ensureSheetHeaders_(ss, SHEET_NAMES.TEA, TEA_HEADERS);
+  const sheet = ensured.sheet;
+  const headers = ensured.headers;
+  const dateStr = normalizeDateStr_(teaRec.date);
+  const existing = readTeaRecords_(ss);
+
+  let targetRow = -1;
+  let recordId = String(teaRec.id || '').trim();
+
+  if (recordId) {
+    const byId = existing.find(function (x) { return x.id === recordId; });
+    if (byId) targetRow = byId.rowNumber;
+  }
+
+  if (targetRow === -1 && !forceNew) {
+    const pickup = String(teaRec.pickupTime || '').trim();
+    const byKey = existing.find(function (x) {
+      return x.applicant === String(teaRec.applicant || '').trim()
+        && x.group === String(teaRec.group || '').trim()
+        && x.date === dateStr
+        && x.pickupTime === pickup;
+    });
+    if (byKey) {
+      targetRow = byKey.rowNumber;
+      recordId = byKey.id;
+    }
+  }
+
+  if (!recordId) {
+    recordId = 'TEA_' + Utilities.formatDate(new Date(), TIMEZONE, 'yyyyMMddHHmmss') + '_' + Math.floor(Math.random() * 900 + 100);
+  }
+
+  const fieldMap = {
+    '申請人': String(teaRec.applicant || '').trim(),
+    '姓名': String(teaRec.applicant || '').trim(),
+    '單位': String(teaRec.group || '').trim(),
+    '組別': String(teaRec.group || '').trim(),
+    '日期': dateStr,
+    '領取時間': String(teaRec.pickupTime || '').trim(),
+    '飲料項目明細': String(teaRec.drinkDetails || '').trim(),
+    '飲料需求': String(teaRec.drinkDetails || '').trim(),
+    '溫度': String(teaRec.temperature || '').trim(),
+    '飲料總量(B)': Number(teaRec.totalB || 0),
+    '點心(份)': Number(teaRec.snackCount || 0),
+    '備註': String(teaRec.notes || '').trim(),
+    '最後異動時間': nowStr,
+    '更新時間': nowStr,
+    '紀錄ID': recordId,
+    'ID': recordId,
+    '來源': String(teaRec.source || '獨立申請').trim()
+  };
+
+  const rowValues = headers.map(function (h) {
+    return fieldMap.hasOwnProperty(h) ? fieldMap[h] : '';
+  });
+
+  if (targetRow !== -1) {
+    sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowValues]);
+  } else {
+    sheet.appendRow(rowValues);
+    targetRow = sheet.getLastRow();
+  }
+
+  const dateCol = headers.indexOf('日期') + 1;
+  if (dateCol > 0) sheet.getRange(targetRow, dateCol).setNumberFormat('@');
+  const timeCol = headers.indexOf('最後異動時間') + 1;
+  if (timeCol > 0) sheet.getRange(targetRow, timeCol).setNumberFormat('@');
+
+  return { id: recordId, updatedAt: nowStr, rowNumber: targetRow };
+}
+
+function deleteTeaById_(ss, recordId) {
+  const sheet = ss.getSheetByName(SHEET_NAMES.TEA);
+  if (!sheet || sheet.getLastRow() <= 1) return false;
+  const existing = readTeaRecords_(ss);
+  const found = existing.find(function (x) { return x.id === recordId; });
+  if (!found) return false;
+  sheet.deleteRow(found.rowNumber);
+  return true;
+}
+
 function doGet(e) {
   try {
     const params = (e && e.parameter) || {};
@@ -416,7 +541,6 @@ function doGet(e) {
       const listData = readLists_(ss);
       const appData = readApplicantGroups_(ss);
 
-      // 將「申請人清單」的申請人合併至清單的申請人選單
       const mergedApplicants = listData.lists['申請人'].slice();
       for (const name in appData.applicantGroups) {
         if (mergedApplicants.indexOf(name) === -1) mergedApplicants.push(name);
@@ -433,7 +557,8 @@ function doGet(e) {
           listsSheet: listData.exists,
           listsMode: listData.mode,
           applicantsSheet: appData.exists,
-          reportsSheet: Boolean(ss.getSheetByName(SHEET_NAMES.REPORTS))
+          reportsSheet: Boolean(ss.getSheetByName(SHEET_NAMES.REPORTS)),
+          teaSheet: Boolean(ss.getSheetByName(SHEET_NAMES.TEA))
         },
         server: serverMeta
       });
@@ -473,17 +598,44 @@ function doGet(e) {
       });
     }
 
+    if (action === 'lookupTea') {
+      const applicant = String(params.applicant || '').trim();
+      const group = String(params.group || '').trim();
+      const date = normalizeDateStr_(params.date);
+      const all = readTeaRecords_(ss);
+      const matches = all.filter(function (rec) {
+        return rec.applicant === applicant && rec.group === group && rec.date === date;
+      });
+      return jsonResponse_({
+        ok: true,
+        records: matches,
+        lockInfo: checkDateLocked_(date),
+        server: serverMeta
+      });
+    }
+
+    if (action === 'queryTea') {
+      const dateFrom = normalizeDateStr_(params.dateFrom || params.date);
+      const dateTo = normalizeDateStr_(params.dateTo || params.date || params.dateFrom);
+      const all = readTeaRecords_(ss);
+      const filtered = all.filter(function (rec) {
+        if (dateFrom && rec.date < dateFrom) return false;
+        if (dateTo && rec.date > dateTo) return false;
+        return true;
+      });
+      return jsonResponse_({
+        ok: true,
+        records: filtered,
+        server: serverMeta
+      });
+    }
+
     return jsonResponse_({ ok: false, error: '未知的 action: ' + action });
   } catch (err) {
     return jsonResponse_({ ok: false, error: err.message });
   }
 }
 
-/**
- * POST API 入口
- * - action: 'save'   新增或更新一筆用餐回報（受 07:00 鎖定規則保護）
- * - action: 'delete' 刪除指定紀錄ID（受 07:00 鎖定規則保護）
- */
 function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
@@ -501,7 +653,7 @@ function doPost(e) {
         return jsonResponse_({ ok: false, locked: true, error: lockCheck.reason });
       }
 
-      const ensured = ensureReportSheet_(ss);
+      const ensured = ensureSheetHeaders_(ss, SHEET_NAMES.REPORTS, REPORT_HEADERS);
       const sheet = ensured.sheet;
       const headers = ensured.headers;
       const nowStr = formatTaipeiNow_(new Date());
@@ -517,9 +669,8 @@ function doPost(e) {
 
       const mealCountNum = Number(rec.mealCount || 0);
       const safeMealType = String(rec.mealType || (mealCountNum === 0 ? '不用餐' : '')).trim();
-      const safePortion = mealCountNum === 0 ? '' : String(rec.portion || '1B').trim();
+      const safePortion = mealCountNum === 0 ? '' : String(rec.portion || '1').trim().replace(/[Bb]$/, '');
 
-      // 若未帶入 ID 且沒有強制新增，依 申請人+組別+日期+餐別 自動比對是否更新
       if (targetRow === -1 && !payload.forceNew) {
         const byKey = existingRecords.find(function (x) {
           return x.applicant === String(rec.applicant || '').trim()
@@ -540,6 +691,7 @@ function doPost(e) {
       const fieldMap = {
         '申請人': String(rec.applicant || '').trim(),
         '組別': String(rec.group || '').trim(),
+        '單位': String(rec.group || '').trim(),
         '日期': dateStr,
         '不用餐姓名': String(rec.noMealNames || '').trim(),
         '用餐姓名': String(rec.mealNames || '').trim(),
@@ -575,11 +727,36 @@ function doPost(e) {
         targetRow = sheet.getLastRow();
       }
 
-      // 確保日期與最後異動時間以純文字格式儲存避免試算表時區錯位
       const dateCol = headers.indexOf('日期') + 1;
       if (dateCol > 0) sheet.getRange(targetRow, dateCol).setNumberFormat('@');
       const timeCol = headers.indexOf('最後異動時間') + 1;
       if (timeCol > 0) sheet.getRange(targetRow, timeCol).setNumberFormat('@');
+
+      // 同步步驟 3 茶水點心至「茶水申請」工作表
+      const teaSync = payload.teaSync;
+      const syncTeaId = 'SYNC_' + recordId;
+      if (teaSync && teaSync.hasData) {
+        upsertTeaRecord_(
+          ss,
+          {
+            id: syncTeaId,
+            applicant: rec.applicant,
+            group: rec.group,
+            date: dateStr,
+            pickupTime: teaSync.pickupTime || '',
+            drinkDetails: teaSync.drinkDetails || '',
+            temperature: teaSync.temperature || '',
+            totalB: Number(teaSync.totalB || 0),
+            snackCount: Number(teaSync.snackCount || 0),
+            notes: teaSync.notes || '',
+            source: '用餐回報同步'
+          },
+          nowStr,
+          false
+        );
+      } else {
+        deleteTeaById_(ss, syncTeaId);
+      }
 
       return jsonResponse_({
         ok: true,
@@ -604,6 +781,43 @@ function doPost(e) {
 
       const sheet = ss.getSheetByName(SHEET_NAMES.REPORTS);
       sheet.deleteRow(found.rowNumber);
+      deleteTeaById_(ss, 'SYNC_' + recordId);
+      return jsonResponse_({ ok: true, deletedId: recordId });
+    }
+
+    if (action === 'saveTea') {
+      const rec = payload.record || {};
+      const dateStr = normalizeDateStr_(rec.date);
+      const lockCheck = checkDateLocked_(dateStr);
+      if (lockCheck.locked) {
+        return jsonResponse_({ ok: false, locked: true, error: lockCheck.reason });
+      }
+
+      const nowStr = formatTaipeiNow_(new Date());
+      const saved = upsertTeaRecord_(ss, { ...rec, date: dateStr, source: rec.source || '獨立申請' }, nowStr, Boolean(payload.forceNew));
+      return jsonResponse_({
+        ok: true,
+        id: saved.id,
+        updatedAt: saved.updatedAt,
+        rowNumber: saved.rowNumber
+      });
+    }
+
+    if (action === 'deleteTea') {
+      const recordId = String(payload.id || '').trim();
+      if (!recordId) return jsonResponse_({ ok: false, error: '缺少茶水紀錄ID' });
+
+      const existing = readTeaRecords_(ss);
+      const found = existing.find(function (x) { return x.id === recordId; });
+      if (!found) return jsonResponse_({ ok: false, error: '找不到欲刪除的茶水紀錄' });
+
+      const lockCheck = checkDateLocked_(found.date);
+      if (lockCheck.locked) {
+        return jsonResponse_({ ok: false, locked: true, error: lockCheck.reason });
+      }
+
+      const sheet = ss.getSheetByName(SHEET_NAMES.TEA);
+      sheet.deleteRow(found.rowNumber);
       return jsonResponse_({ ok: true, deletedId: recordId });
     }
 
@@ -615,9 +829,6 @@ function doPost(e) {
   }
 }
 
-/**
- * （選用）於 Apps Script 編輯器手動執行：自動補齊缺少的工作表與預設欄位標題（不覆蓋既有資料）
- */
 function setupTemplateSheets() {
   const ss = getSpreadsheet_();
 
@@ -638,5 +849,6 @@ function setupTemplateSheets() {
     s.setFrozenRows(1);
   }
 
-  ensureReportSheet_(ss);
+  ensureSheetHeaders_(ss, SHEET_NAMES.REPORTS, REPORT_HEADERS);
+  ensureSheetHeaders_(ss, SHEET_NAMES.TEA, TEA_HEADERS);
 }
