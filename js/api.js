@@ -2,7 +2,7 @@
  * Google Sheets API 串接層（支援 Google Apps Script 正式連線 ＋ 本機測試模式）
  */
 window.MealAPI = (function () {
-  const { APP_VERSION, STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, getGasUrl } = window.AppConfig;
+  const { APP_VERSION, STORAGE_KEYS, DEFAULT_LISTS, DEFAULT_APPLICANT_GROUPS, toSlashDate, getTaipeiNowParts, checkDateLocked, extractGasId, buildGasUrlFromId, getGasUrl } = window.AppConfig;
 
   let runtimeLocalFallback = false;
   let lastCloudError = '';
@@ -408,10 +408,44 @@ window.MealAPI = (function () {
   }
 
   /**
-   * 讀取初始化清單與申請人組別對應（若雲端連線失敗自動切至本機模式並回報警告）
+   * 首次設定驗證連線代碼（實際試連後台，確認代碼正確後才允許啟用系統）
+   */
+  async function verifyGasId(rawId) {
+    const cleanId = extractGasId(rawId);
+    if (!cleanId) {
+      throw new Error('代碼格式不正確，請確認是否已完整複製管理者提供的連線代碼。');
+    }
+    const base = buildGasUrlFromId(cleanId);
+    const qs = new URLSearchParams({ action: 'init', clientVersion: APP_VERSION }).toString();
+    const url = `${base}?${qs}`;
+    const res = await fetchWithTimeout(url, { method: 'GET', redirect: 'follow' });
+    if (!res.ok) {
+      throw new Error('無法連線至系統，請確認連線代碼是否正確。');
+    }
+    let data;
+    try {
+      data = await res.json();
+    } catch (e) {
+      throw new Error('連線代碼無效，請向管理者確認後再試。');
+    }
+    if (!data.ok) {
+      if (data.versionMismatch) throw buildVersionError(data);
+      throw new Error(data.error || '驗證失敗，請確認連線代碼是否正確。');
+    }
+    resetCloudFallback();
+    return { gasId: cleanId, initData: data };
+  }
+
+  /**
+   * 讀取初始化清單與申請人組別對應（未設定連線代碼時禁止使用；已設定但網路異常才降級提醒）
    */
   async function fetchInit() {
-    if (getGasUrl() && !runtimeLocalFallback) {
+    if (!getGasUrl()) {
+      const err = new Error('尚未設定系統連線代碼');
+      err.notConfigured = true;
+      throw err;
+    }
+    if (!runtimeLocalFallback) {
       try {
         const res = await gasGet({ action: 'init' });
         resetCloudFallback();
@@ -718,6 +752,7 @@ window.MealAPI = (function () {
     onCloudFallback,
     onVersionMismatch,
     resetCloudFallback,
+    verifyGasId,
     fetchInit,
     lookupRecords,
     queryRecords,

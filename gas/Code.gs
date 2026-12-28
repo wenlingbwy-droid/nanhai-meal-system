@@ -1,6 +1,6 @@
 /**
  * 南海寺用餐回報及統計系統 — Google Apps Script 後端 API
- * 對應試算表：https://docs.google.com/spreadsheets/d/1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig/edit
+ * 請貼入對應試算表的「擴充功能 → Apps Script」並部署為網路應用程式。
  *
  * 工作表：
  * - 「清單」：各欄位下拉與按鈕選項
@@ -13,7 +13,7 @@
  * 2. 點「部署 → 管理部署作業 → 編輯（鉛筆）→ 版本選『建立新版本』→ 部署」。
  */
 
-const FALLBACK_SPREADSHEET_ID = '1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig';
+const FALLBACK_SPREADSHEET_ID = '';
 const TIMEZONE = 'Asia/Taipei';
 const LOCK_HOUR = 7; // 當日早上 07:00 鎖定異動
 

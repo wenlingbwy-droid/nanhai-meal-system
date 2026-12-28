@@ -2,25 +2,18 @@
  * 南海寺用餐回報及統計系統 — 系統設定與時間鎖定規則
  */
 window.AppConfig = (function () {
-  const APP_VERSION = 'v2026.12.28.1';
+  const APP_VERSION = 'v2026.12.28.2';
 
   // 更新重整前草稿暫存有效時間（2 分鐘，還原後立即清除）
   const DRAFT_TTL_MS = 2 * 60 * 1000;
 
   const STORAGE_KEYS = {
-    GAS_URL: 'nanhai_meal_gas_url_v1',
+    GAS_ID: 'nanhai_meal_gas_id_v1',
     DEMO_RECORDS: 'nanhai_meal_demo_records_v1',
     DEMO_TEA_RECORDS: 'nanhai_meal_demo_tea_v1',
     LAST_APPLICANT: 'nanhai_meal_last_applicant_v1',
     UPDATE_DRAFT: 'nanhai_meal_update_draft_v1'
   };
-
-  const SPREADSHEET_URL =
-    'https://docs.google.com/spreadsheets/d/1SU3TXgrz6v7PkpQqGfqMAe33bkAhjaWOlVyUMbzzoig/edit?gid=1585224634#gid=1585224634';
-
-  // 固定內建之 Google Apps Script 連線網址（避免重複設定）
-  const DEFAULT_GAS_URL =
-    'https://script.google.com/macros/s/AKfycbz99jpCz-anV9sBynNuV5gsY1ITkQvgQ2mDpLtAGdODmqeLxXrOaIAC-SzlG5vOAJ1PzQ/exec';
 
   const LOCK_HOUR = 7; // 當日早上 07:00（台灣時間）鎖定異動
 
@@ -158,16 +151,59 @@ window.AppConfig = (function () {
     return names[d.getDay()];
   }
 
+  /**
+   * 解析使用者輸入的「系統連線代碼」（支援直接貼代碼或完整連線網址，自動擷取純代碼）
+   */
+  function extractGasId(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const mUrl = s.match(/\/macros\/s\/([A-Za-z0-9_-]{20,})/);
+    if (mUrl) return mUrl[1];
+    if (/^[A-Za-z0-9_-]{20,}$/.test(s)) return s;
+    return '';
+  }
+
+  function buildGasUrlFromId(rawId) {
+    const clean = extractGasId(rawId);
+    if (!clean) return '';
+    return `https://script.google.com/macros/s/${clean}/exec`;
+  }
+
+  function getGasId() {
+    try {
+      return extractGasId(localStorage.getItem(STORAGE_KEYS.GAS_ID) || '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function setGasId(raw) {
+    const clean = extractGasId(raw);
+    if (!clean) return '';
+    try {
+      localStorage.setItem(STORAGE_KEYS.GAS_ID, clean);
+    } catch (e) {
+      // ignore
+    }
+    return clean;
+  }
+
+  function clearGasId() {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.GAS_ID);
+    } catch (e) {
+      // ignore
+    }
+  }
+
   function getGasUrl() {
-    return DEFAULT_GAS_URL;
+    return buildGasUrlFromId(getGasId());
   }
 
   return {
     APP_VERSION,
     DRAFT_TTL_MS,
     STORAGE_KEYS,
-    SPREADSHEET_URL,
-    DEFAULT_GAS_URL,
     LOCK_HOUR,
     PORTION_COLUMNS,
     TEA_TEMPS,
@@ -181,6 +217,11 @@ window.AppConfig = (function () {
     getDefaultEditableDashDate,
     checkDateLocked,
     getChineseWeekday,
+    extractGasId,
+    buildGasUrlFromId,
+    getGasId,
+    setGasId,
+    clearGasId,
     getGasUrl
   };
 })();

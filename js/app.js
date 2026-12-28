@@ -124,6 +124,7 @@
     appVersionText: $('appVersionText'),
     cloudErrorBanner: $('cloudErrorBanner'),
     cloudErrorDetail: $('cloudErrorDetail'),
+    btnBannerChangeCode: $('btnBannerChangeCode'),
     btnRetryCloud: $('btnRetryCloud'),
 
     backToQueryBar: $('backToQueryBar'),
@@ -340,8 +341,17 @@
     cloudErrorModal: $('cloudErrorModal'),
     closeCloudErrorModalBtn: $('closeCloudErrorModalBtn'),
     cloudErrorModalDesc: $('cloudErrorModalDesc'),
+    btnModalChangeCode: $('btnModalChangeCode'),
     dismissCloudErrorModalBtn: $('dismissCloudErrorModalBtn'),
     retryFromCloudErrorModalBtn: $('retryFromCloudErrorModalBtn'),
+
+    setupCodeModal: $('setupCodeModal'),
+    setupCodeModalTitle: $('setupCodeModalTitle'),
+    inputSetupCode: $('inputSetupCode'),
+    setupCodeError: $('setupCodeError'),
+    setupCodeErrorText: $('setupCodeErrorText'),
+    btnSaveSetupCode: $('btnSaveSetupCode'),
+    btnCancelSetupCode: $('btnCancelSetupCode'),
 
     exportModal: $('exportModal'),
     closeExportModalBtn: $('closeExportModalBtn'),
@@ -3506,6 +3516,78 @@
     }
   }
 
+  // ==================== 首次使用連線代碼設定（未設定前封鎖系統，設定後裝置永久記憶） ====================
+  function openSetupCodeModal(allowCancel = false) {
+    els.setupCodeModalTitle.textContent = allowCancel ? '🔑 更換系統連線代碼' : '🔐 首次使用設定';
+    els.inputSetupCode.value = allowCancel ? cfg.getGasId() : '';
+    els.setupCodeError.classList.add('hidden');
+    els.setupCodeErrorText.textContent = '';
+    els.btnCancelSetupCode.classList.toggle('hidden', !allowCancel);
+    els.setupCodeModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => els.inputSetupCode.focus(), 60);
+  }
+
+  function closeSetupCodeModal() {
+    els.setupCodeModal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  function showSetupCodeError(msg) {
+    els.setupCodeErrorText.textContent = msg;
+    els.setupCodeError.classList.remove('hidden');
+  }
+
+  function applyInitData(data) {
+    updateConnectionUI(Boolean(data.fallbackFromCloud));
+
+    state.lists = { ...cfg.DEFAULT_LISTS, ...(data.lists || {}) };
+    state.applicantGroups = data.applicantGroups || {};
+    state.allGroups = data.allGroups || [];
+
+    const mealTypes = state.lists['餐別'] || cfg.DEFAULT_LISTS['餐別'];
+    els.queryMealType.innerHTML =
+      `<option value="全部" selected>全部餐別</option>` +
+      mealTypes.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
+      `<option value="不用餐">不用餐</option>`;
+    els.exportMealType.innerHTML = mealTypes
+      .map((m) => `<option value="${escapeHtml(m)}" ${m === '午齋' ? 'selected' : ''}>${escapeHtml(m)}</option>`)
+      .join('');
+
+    renderAllOptionGroups();
+    renderTeaPageControls();
+    handleApplicantChanged(els.inputApplicant.value, true, false);
+    handleTeaApplicantChanged(els.teaApplicant.value, true, false);
+  }
+
+  async function handleVerifyAndSaveSetupCode() {
+    const raw = els.inputSetupCode.value.trim();
+    if (!raw) {
+      showSetupCodeError('請先貼上管理者提供的系統連線代碼。');
+      els.inputSetupCode.focus();
+      return;
+    }
+
+    els.setupCodeError.classList.add('hidden');
+    els.btnSaveSetupCode.disabled = true;
+    setLoading(true, '正在驗證連線代碼...');
+    try {
+      const { gasId, initData } = await api.verifyGasId(raw);
+      cfg.setGasId(gasId);
+      closeSetupCodeModal();
+      closeCloudErrorModal();
+      applyInitData(initData);
+      restoreUpdateDraftIfAny();
+      showToast('設定完成！這台裝置已自動記住，之後開啟不需再設定。', 'success');
+    } catch (err) {
+      if (err && err.versionMismatch) return;
+      showSetupCodeError(err.message || '連線失敗，請確認代碼是否輸入完整正確，或檢查網路後再試。');
+    } finally {
+      els.btnSaveSetupCode.disabled = false;
+      setLoading(false);
+    }
+  }
+
   // ==================== 連線初始化與異常處理 ====================
   function updateConnectionUI(showModalOnError = false) {
     const conn = api.getConnectionState();
@@ -3514,6 +3596,9 @@
       els.cloudErrorBanner.classList.add('hidden');
       els.btnDateDemo1219.classList.add('hidden');
       closeCloudErrorModal();
+    } else if (conn.mode === 'manual-local') {
+      // 尚未設定連線代碼：強制彈出設定視窗封鎖系統
+      openSetupCodeModal(false);
     } else {
       els.cloudErrorDetail.textContent = `錯誤原因：${conn.cloudError || '無法連線'}。目前資料暫存於本機瀏覽器。`;
       els.cloudErrorBanner.classList.remove('hidden');
@@ -3526,32 +3611,24 @@
   }
 
   async function initDataFromSource() {
+    if (!cfg.getGasId()) {
+      openSetupCodeModal(false);
+      return false;
+    }
     setLoading(true, '正在載入最新清單...');
     try {
       const data = await api.fetchInit();
-      updateConnectionUI(Boolean(data.fallbackFromCloud));
-
-      state.lists = { ...cfg.DEFAULT_LISTS, ...(data.lists || {}) };
-      state.applicantGroups = data.applicantGroups || {};
-      state.allGroups = data.allGroups || [];
-
-      const mealTypes = state.lists['餐別'] || cfg.DEFAULT_LISTS['餐別'];
-      els.queryMealType.innerHTML =
-        `<option value="全部" selected>全部餐別</option>` +
-        mealTypes.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('') +
-        `<option value="不用餐">不用餐</option>`;
-      els.exportMealType.innerHTML = mealTypes
-        .map((m) => `<option value="${escapeHtml(m)}" ${m === '午齋' ? 'selected' : ''}>${escapeHtml(m)}</option>`)
-        .join('');
-
-      renderAllOptionGroups();
-      renderTeaPageControls();
-      handleApplicantChanged(els.inputApplicant.value, true, false);
-      handleTeaApplicantChanged(els.teaApplicant.value, true, false);
+      applyInitData(data);
+      return true;
     } catch (err) {
-      if (err && err.versionMismatch) return;
+      if (err && err.versionMismatch) return false;
+      if (err && err.notConfigured) {
+        openSetupCodeModal(false);
+        return false;
+      }
       updateConnectionUI(true);
       showToast(`載入清單失敗：${err.message}`, 'error');
+      return false;
     } finally {
       setLoading(false);
     }
@@ -3559,6 +3636,10 @@
 
   async function handleReconnect() {
     closeCloudErrorModal();
+    if (!cfg.getGasId()) {
+      openSetupCodeModal(false);
+      return;
+    }
     api.resetCloudFallback();
     cloudModalShownForCurrentOutage = false;
     await initDataFromSource();
@@ -3707,6 +3788,23 @@
     els.dismissCloudErrorModalBtn.addEventListener('click', closeCloudErrorModal);
     els.retryFromCloudErrorModalBtn.addEventListener('click', handleReconnect);
     els.btnRetryCloud.addEventListener('click', handleReconnect);
+    els.btnBannerChangeCode.addEventListener('click', () => openSetupCodeModal(true));
+    els.btnModalChangeCode.addEventListener('click', () => {
+      closeCloudErrorModal();
+      openSetupCodeModal(true);
+    });
+
+    // 首次設定系統連線代碼視窗事件（未設定時不可點背景關閉）
+    els.btnSaveSetupCode.addEventListener('click', handleVerifyAndSaveSetupCode);
+    els.inputSetupCode.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleVerifyAndSaveSetupCode();
+      }
+    });
+    els.btnCancelSetupCode.addEventListener('click', () => {
+      if (cfg.getGasId()) closeSetupCodeModal();
+    });
 
     api.onCloudFallback(() => {
       updateConnectionUI(true);
@@ -4113,8 +4211,13 @@
     applyTeaDateLockState();
     updateNamePreviews();
 
-    await initDataFromSource();
-    restoreUpdateDraftIfAny();
+    if (!cfg.getGasId()) {
+      openSetupCodeModal(false);
+      return;
+    }
+
+    const ok = await initDataFromSource();
+    if (ok) restoreUpdateDraftIfAny();
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);

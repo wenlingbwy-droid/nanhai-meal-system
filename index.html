@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261228.1" />
+  <link rel="stylesheet" href="css/style.css?v=20261228.2" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261228.1" defer></script>
-  <script src="js/parser.js?v=20261228.1" defer></script>
-  <script src="js/api.js?v=20261228.1" defer></script>
-  <script src="js/excel-export.js?v=20261228.1" defer></script>
-  <script src="js/app.js?v=20261228.1" defer></script>
+  <script src="js/config.js?v=20261228.2" defer></script>
+  <script src="js/parser.js?v=20261228.2" defer></script>
+  <script src="js/api.js?v=20261228.2" defer></script>
+  <script src="js/excel-export.js?v=20261228.2" defer></script>
+  <script src="js/app.js?v=20261228.2" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -84,6 +84,7 @@
           <span id="cloudErrorDetail">資料暫存於本機瀏覽器，網路恢復後請點右側重新連線。</span>
         </div>
         <div class="cloud-error-actions">
+          <button type="button" class="btn btn-sm btn-outline" id="btnBannerChangeCode">🔑 更換連線代碼</button>
           <button type="button" class="btn btn-sm btn-retry" id="btnRetryCloud">🔄 重新連線</button>
         </div>
       </div>
@@ -1193,7 +1194,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.28.1</span>
+      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.28.2</span>
     </footer>
   </div>
 
@@ -1279,8 +1280,47 @@
         <p class="modal-desc">若先按「改用本機暫存」，您仍可先瀏覽畫面，資料會暫存於本機瀏覽器。</p>
       </div>
       <div class="modal-foot">
+        <button type="button" class="btn btn-outline" id="btnModalChangeCode">🔑 更換連線代碼</button>
         <button type="button" class="btn btn-outline" id="dismissCloudErrorModalBtn">改用本機暫存</button>
         <button type="button" class="btn btn-primary" id="retryFromCloudErrorModalBtn">🔄 重新嘗試連線</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 首次使用強制設定系統連線代碼視窗（未設定完成前無法使用系統，設定後本裝置自動記憶） -->
+  <div class="modal-backdrop setup-lock-backdrop hidden" id="setupCodeModal" role="dialog" aria-modal="true" aria-labelledby="setupCodeModalTitle">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 id="setupCodeModalTitle">🔐 首次使用設定</h3>
+      </div>
+      <div class="modal-body">
+        <p class="setup-welcome">歡迎使用南海寺入寺／用餐回報系統！</p>
+        <p class="modal-desc">
+          為保護大家資料安全，第一次使用請先貼上管理者提供的<strong>「系統連線代碼」</strong>。
+          完成後這台裝置會自動記住，之後開啟就不用再輸入了。
+        </p>
+        <div class="field-group" style="margin-bottom: 8px;">
+          <label class="field-label required" for="inputSetupCode">系統連線代碼</label>
+          <input
+            type="text"
+            id="inputSetupCode"
+            class="text-input"
+            placeholder="請貼上管理者提供的連線代碼"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <div class="alert alert-locked setup-error-box hidden" id="setupCodeError" role="alert">
+          <div class="alert-icon">⚠️</div>
+          <div class="alert-body">
+            <p id="setupCodeErrorText"></p>
+          </div>
+        </div>
+        <p class="setup-footnote">※ 若尚未取得連線代碼，請向負責窗口索取；未完成設定前無法使用本系統。</p>
+      </div>
+      <div class="modal-foot modal-foot-stack">
+        <button type="button" class="btn btn-primary btn-lg" id="btnSaveSetupCode">✅ 驗證並啟用系統</button>
+        <button type="button" class="btn btn-outline hidden" id="btnCancelSetupCode">取消</button>
       </div>
     </div>
   </div>
