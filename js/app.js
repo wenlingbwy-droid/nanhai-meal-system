@@ -19,7 +19,7 @@
     applicantGroups: JSON.parse(JSON.stringify(cfg.DEFAULT_APPLICANT_GROUPS)),
     allGroups: [],
 
-    // Tab 1: 入寺/用餐回報狀態
+    // Tab 1: 入寺/用餐回報狀態（五步驟：1 基本資料 → 2 人員名單 → 3 用餐填寫 → 4 茶水點心 → 5 確認儲存）
     currentStep: 1,
     skipMealStep: false,
     isLocked: false,
@@ -28,6 +28,8 @@
     editingRecordId: '',
     editingUpdatedAt: '',
     forceNewBatch: false,
+    loadedFromRecord: false, // 標記目前名單是否來自既有紀錄，換組／換日期時據此自動清空殘留名單
+    lastLookupKey: '', // 記錄最近一次查詢的「申請人||組別||日期」避免重複查詢覆蓋編輯中名單
 
     selectedMealType: '午齋',
     selectedPortion: '1',
@@ -132,10 +134,12 @@
     stepIndicator2: $('stepIndicator2'),
     stepIndicator3: $('stepIndicator3'),
     stepIndicator4: $('stepIndicator4'),
+    stepIndicator5: $('stepIndicator5'),
     reportStep1: $('reportStep1'),
     reportStep2: $('reportStep2'),
     reportStep3: $('reportStep3'),
     reportStep4: $('reportStep4'),
+    reportStep5: $('reportStep5'),
 
     inputApplicant: $('inputApplicant'),
     dropdownApplicant: $('dropdownApplicant'),
@@ -156,8 +160,6 @@
 
     inputIdentity: $('inputIdentity'),
     dropdownIdentity: $('dropdownIdentity'),
-    identityOtherWrap: $('identityOtherWrap'),
-    inputIdentityOther: $('inputIdentityOther'),
 
     lockBanner: $('lockBanner'),
     lockBannerText: $('lockBannerText'),
@@ -178,8 +180,10 @@
     noMealParsedPreview: $('noMealParsedPreview'),
     btnResetForm: $('btnResetForm'),
     btnStep1Next: $('btnStep1Next'),
+    btnStep2Back: $('btnStep2Back'),
+    btnStep2Next: $('btnStep2Next'),
 
-    step2MealCountHint: $('step2MealCountHint'),
+    step3MealCountHint: $('step3MealCountHint'),
     groupMealType: $('groupMealType'),
     duplicateMealBanner: $('duplicateMealBanner'),
     duplicateMealBannerText: $('duplicateMealBannerText'),
@@ -208,10 +212,10 @@
     inputUtensils: $('inputUtensils'),
     utensilQuickChips: $('utensilQuickChips'),
     inputNotes: $('inputNotes'),
-    btnStep2Back: $('btnStep2Back'),
-    btnStep2Next: $('btnStep2Next'),
+    btnStep3Back: $('btnStep3Back'),
+    btnStep3Next: $('btnStep3Next'),
 
-    step3NoMealBanner: $('step3NoMealBanner'),
+    step4NoMealBanner: $('step4NoMealBanner'),
     groupDrinkPickup: $('groupDrinkPickup'),
     groupDrink: $('groupDrink'),
     btnClearDrink: $('btnClearDrink'),
@@ -222,10 +226,10 @@
     inputStep3Snack: $('inputStep3Snack'),
     btnStep3SnackPlus: $('btnStep3SnackPlus'),
     step3SnackChips: $('step3SnackChips'),
-    step3NotesWrap: $('step3NotesWrap'),
-    inputNotesStep3: $('inputNotesStep3'),
-    btnStep3Back: $('btnStep3Back'),
-    btnStep3Next: $('btnStep3Next'),
+    teaNotesStep4Wrap: $('teaNotesStep4Wrap'),
+    inputTeaNotesStep4: $('inputTeaNotesStep4'),
+    btnStep4Back: $('btnStep4Back'),
+    btnStep4Next: $('btnStep4Next'),
 
     duplicateWarning: $('duplicateWarning'),
     duplicateWarningText: $('duplicateWarningText'),
@@ -242,7 +246,7 @@
     confirmNoMealList: $('confirmNoMealList'),
     confirmModeBadge: $('confirmModeBadge'),
     confirmSummaryGrid: $('confirmSummaryGrid'),
-    btnStep4Back: $('btnStep4Back'),
+    btnStep5Back: $('btnStep5Back'),
     btnSaveReport: $('btnSaveReport'),
 
     // Tab 2: 獨立茶水點心申請
@@ -296,6 +300,7 @@
     queryMealType: $('queryMealType'),
     queryKeyword: $('queryKeyword'),
     btnRunQuery: $('btnRunQuery'),
+    btnOpenLineReport: $('btnOpenLineReport'),
     btnQueryExportExcel: $('btnQueryExportExcel'),
     kpiTotalMeals: $('kpiTotalMeals'),
     kpiPortionBreakdown: $('kpiPortionBreakdown'),
@@ -358,7 +363,16 @@
     manualLightboxModal: $('manualLightboxModal'),
     manualLightboxCaption: $('manualLightboxCaption'),
     manualLightboxImg: $('manualLightboxImg'),
-    closeManualLightboxBtn: $('closeManualLightboxBtn')
+    closeManualLightboxBtn: $('closeManualLightboxBtn'),
+
+    lineReportModal: $('lineReportModal'),
+    lineReportModalTitle: $('lineReportModalTitle'),
+    lineReportModalDesc: $('lineReportModalDesc'),
+    lineReportTextarea: $('lineReportTextarea'),
+    closeLineReportModalBtn: $('closeLineReportModalBtn'),
+    cancelLineReportModalBtn: $('cancelLineReportModalBtn'),
+    btnCopyLineReport: $('btnCopyLineReport'),
+    btnShareLineReport: $('btnShareLineReport')
   };
 
   // ==================== 工具函式 ====================
@@ -545,9 +559,8 @@
           group: els.inputGroup.value,
           date: els.inputDate.value,
           identity: els.inputIdentity.value,
-          identityOther: els.inputIdentityOther.value,
-          mealNames: state.currentStep === 4 ? parser.joinNames(state.confirmMealNames) : els.inputMealNames.value,
-          noMealNames: state.currentStep === 4 ? parser.joinNames(state.confirmNoMealNames) : els.inputNoMealNames.value,
+          mealNames: state.currentStep === 5 ? parser.joinNames(state.confirmMealNames) : els.inputMealNames.value,
+          noMealNames: state.currentStep === 5 ? parser.joinNames(state.confirmNoMealNames) : els.inputNoMealNames.value,
           selectedMealType: state.selectedMealType,
           selectedPortion: state.selectedPortion,
           portionOther: els.inputPortionOther.value,
@@ -560,8 +573,11 @@
           needsOther: els.inputNeedsOther.value,
           utensils: els.inputUtensils.value,
           notes: els.inputNotes.value,
+          teaNotes: els.inputTeaNotesStep4.value,
           editingRecordId: state.editingRecordId,
           forceNewBatch: state.forceNewBatch,
+          loadedFromRecord: state.loadedFromRecord,
+          lastLookupKey: state.lastLookupKey,
           step3Tea: {
             pickupTime: state.step3Tea.pickupTime,
             selectedDrinks: Array.from(state.step3Tea.selectedDrinks),
@@ -615,8 +631,7 @@
         els.inputApplicant.value = r.applicant || '';
         els.inputGroup.value = r.group || '';
         if (r.date) els.inputDate.value = r.date;
-        els.inputIdentity.value = r.identity || '';
-        els.inputIdentityOther.value = r.identityOther || '';
+        els.inputIdentity.value = r.identity || '義工';
         els.inputMealNames.value = r.mealNames || '';
         els.inputNoMealNames.value = r.noMealNames || '';
         state.selectedMealType = r.selectedMealType || '午齋';
@@ -635,9 +650,11 @@
         els.inputNeedsOther.value = r.needsOther || '';
         els.inputUtensils.value = r.utensils || '';
         els.inputNotes.value = r.notes || '';
-        els.inputNotesStep3.value = r.notes || '';
+        els.inputTeaNotesStep4.value = r.teaNotes || '';
         state.editingRecordId = r.editingRecordId || '';
         state.forceNewBatch = Boolean(r.forceNewBatch);
+        state.loadedFromRecord = Boolean(r.loadedFromRecord);
+        state.lastLookupKey = r.lastLookupKey || '';
 
         if (r.step3Tea) {
           state.step3Tea.pickupTime = r.step3Tea.pickupTime || '';
@@ -652,8 +669,8 @@
         updateNamePreviews();
         handleApplicantChanged(els.inputApplicant.value, true, false);
 
-        if (r.currentStep && r.currentStep >= 1 && r.currentStep <= 4) {
-          if (r.currentStep === 2 && state.skipMealStep) goToStep(3);
+        if (r.currentStep && r.currentStep >= 1 && r.currentStep <= 5) {
+          if (r.currentStep === 3 && state.skipMealStep) goToStep(4);
           else goToStep(r.currentStep);
         }
       }
@@ -816,7 +833,6 @@
       els.inputMealNames,
       els.inputNoMealNames,
       els.inputIdentity,
-      els.inputIdentityOther,
       els.btnToggleMixedPortion,
       els.inputPortionOther,
       els.btnMixedFillRemaining,
@@ -830,7 +846,7 @@
       els.inputDrinkOther,
       els.inputUtensils,
       els.inputNotes,
-      els.inputNotesStep3,
+      els.inputTeaNotesStep4,
       els.inputStep3Snack,
       els.btnStep3SnackMinus,
       els.btnStep3SnackPlus,
@@ -962,6 +978,10 @@
     renderPickerSheetList('');
     els.pickerSheetModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
+    // 電腦版自動聚焦搜尋／自訂輸入框，可直接打字篩選或點選全部清單
+    if (!isMobileViewport()) {
+      setTimeout(() => els.pickerSheetSearch.focus(), 40);
+    }
   }
 
   function closePickerSheet() {
@@ -1002,90 +1022,32 @@
     });
   }
 
-  function setupCombobox({ inputEl, dropdownEl, title, getOptions, onSelect }) {
+  function setupCombobox({ inputEl, title, getOptions, onSelect }) {
     const wrapper = inputEl.closest('.combobox');
     const toggleBtn = wrapper.querySelector('.combo-toggle');
 
-    function renderDesktopDropdown(filterText = '') {
-      const options = getOptions() || [];
-      const q = filterText.trim().toLowerCase();
-      const filtered = q ? options.filter((o) => o.toLowerCase().includes(q)) : options;
-
-      let html = '';
-      filtered.forEach((opt) => {
-        const isSel = opt === inputEl.value.trim();
-        html += `<div class="combo-option ${isSel ? 'selected' : ''}" data-val="${escapeHtml(opt)}">${escapeHtml(opt)}</div>`;
-      });
-
-      const exactMatch = options.some((o) => o === filterText.trim());
-      if (filterText.trim() && !exactMatch) {
-        html += `<div class="combo-custom-hint" data-val="${escapeHtml(filterText.trim())}">＋ 使用自訂輸入：「${escapeHtml(filterText.trim())}」</div>`;
-      } else if (filtered.length === 0) {
-        html += `<div class="combo-empty">尚無清單項目，可直接輸入文字</div>`;
+    // 電腦版與手機版全面統一採用選擇器彈窗：開啟一律列出完整選項，並支援即時搜尋與自訂輸入
+    function openUnifiedPicker(e) {
+      if (inputEl.disabled) return;
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
       }
-
-      dropdownEl.innerHTML = html;
-      dropdownEl.classList.remove('hidden');
-
-      dropdownEl.querySelectorAll('[data-val]').forEach((item) => {
-        item.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          inputEl.value = item.dataset.val;
-          dropdownEl.classList.add('hidden');
-          if (onSelect) onSelect(item.dataset.val, false);
-        });
+      inputEl.blur();
+      closeAllDesktopDropdowns();
+      openPickerSheet({
+        title,
+        currentVal: inputEl.value.trim(),
+        getOptions,
+        onPick: (val) => {
+          inputEl.value = val;
+          if (onSelect) onSelect(val, false);
+        }
       });
     }
 
-    function openPickerIfMobile(e) {
-      if (inputEl.disabled) return false;
-      if (isMobileViewport()) {
-        if (e) e.preventDefault();
-        inputEl.blur();
-        openPickerSheet({
-          title,
-          currentVal: inputEl.value.trim(),
-          getOptions,
-          onPick: (val) => {
-            inputEl.value = val;
-            if (onSelect) onSelect(val, false);
-          }
-        });
-        return true;
-      }
-      return false;
-    }
-
-    inputEl.addEventListener('click', (e) => {
-      if (openPickerIfMobile(e)) return;
-      closeAllDesktopDropdowns();
-      renderDesktopDropdown(inputEl.value);
-    });
-
-    inputEl.addEventListener('focus', () => {
-      if (inputEl.disabled || isMobileViewport()) return;
-      closeAllDesktopDropdowns();
-      renderDesktopDropdown(inputEl.value);
-    });
-
-    inputEl.addEventListener('input', () => {
-      if (inputEl.disabled || isMobileViewport()) return;
-      renderDesktopDropdown(inputEl.value);
-      if (onSelect) onSelect(inputEl.value.trim(), true);
-    });
-
-    toggleBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (openPickerIfMobile(e)) return;
-      const wasHidden = dropdownEl.classList.contains('hidden');
-      closeAllDesktopDropdowns();
-      if (wasHidden) {
-        renderDesktopDropdown('');
-        inputEl.focus();
-      }
-    });
+    inputEl.addEventListener('click', openUnifiedPicker);
+    toggleBtn.addEventListener('click', openUnifiedPicker);
   }
 
   // ==================== 共用茶水＋溫度＋B數＋點心引擎 ====================
@@ -1349,7 +1311,6 @@
 
   // ==================== Tab 1 表單選項渲染 ====================
   function syncOtherInputsVisibility() {
-    els.identityOtherWrap.classList.toggle('hidden', els.inputIdentity.value.trim() !== '其他');
     els.portionOtherWrap.classList.toggle('hidden', state.selectedPortion !== '其他');
     els.locationOtherWrap.classList.toggle('hidden', state.selectedLocation !== '其他');
     els.needsOtherWrap.classList.toggle('hidden', !state.selectedNeeds.has('其他'));
@@ -1357,8 +1318,7 @@
   }
 
   function resolveIdentityValue() {
-    const raw = els.inputIdentity.value.trim();
-    return raw === '其他' ? els.inputIdentityOther.value.trim() : raw;
+    return els.inputIdentity.value.trim();
   }
 
   function resolvePortionValue() {
@@ -1674,7 +1634,6 @@
     els.inputGroup.value = snap.group;
     els.inputDate.value = next.dateDash;
     els.inputIdentity.value = snap.identity || '義工';
-    els.inputIdentityOther.value = snap.identityOther || '';
     // 保留上一筆用餐名單供快速增刪；不用餐名單刻意清空避免跨餐重複統計
     els.inputMealNames.value = snap.mealNames || '';
     els.inputNoMealNames.value = '';
@@ -1682,6 +1641,8 @@
     state.editingRecordId = '';
     state.editingUpdatedAt = '';
     state.forceNewBatch = true;
+    state.loadedFromRecord = false;
+    state.lastLookupKey = '';
 
     state.selectedMealType = next.mealType;
     state.selectedPortion = '1';
@@ -1701,7 +1662,7 @@
 
     els.inputUtensils.value = '';
     els.inputNotes.value = '';
-    els.inputNotesStep3.value = '';
+    els.inputTeaNotesStep4.value = '';
 
     state.continueMealMode = true;
     state.continueMealMeta = {
@@ -1717,14 +1678,12 @@
     renderAllOptionGroups();
     updateNamePreviews();
     handleApplicantChanged(snap.applicant, true, false);
-    clearTimeout(lookupTimer);
     goToStep(1);
-    performLookup('', true);
 
     showToast(
       next.crossedDay
-        ? `已帶入「${snap.group}」名單並切換至隔天早齋！`
-        : `已帶入「${snap.group}」名單，餐別已預切換為「${next.mealType}」！`,
+        ? `已帶入「${snap.group}」名單並切換至隔天早齋！確認日期後按「下一步」即可調整名單`
+        : `已帶入「${snap.group}」名單，餐別已預切換為「${next.mealType}」！按「下一步」即可調整名單`,
       'info'
     );
   }
@@ -1802,14 +1761,14 @@
     renderPreviewTags(els.noMealParsedPreview, noMealNames);
 
     state.skipMealStep = mealNames.length === 0 && noMealNames.length > 0;
-    els.stepIndicator2.classList.toggle('skipped', state.skipMealStep);
+    els.stepIndicator3.classList.toggle('skipped', state.skipMealStep);
 
     if (mealNames.length > 0) {
-      els.btnStep1Next.textContent = `下一步：用餐填寫（用餐 ${mealNames.length} 人${noMealNames.length > 0 ? ` / 不用餐 ${noMealNames.length} 人` : ''}）→`;
+      els.btnStep2Next.textContent = `下一步：用餐填寫（用餐 ${mealNames.length} 人${noMealNames.length > 0 ? ` / 不用餐 ${noMealNames.length} 人` : ''}）→`;
     } else if (noMealNames.length > 0) {
-      els.btnStep1Next.textContent = `無人用餐，跳至步驟 3 茶水點心（不用餐 ${noMealNames.length} 人）→`;
+      els.btnStep2Next.textContent = `無人用餐，跳至步驟 4 茶水點心（不用餐 ${noMealNames.length} 人）→`;
     } else {
-      els.btnStep1Next.textContent = '下一步 →';
+      els.btnStep2Next.textContent = '下一步 →';
     }
   }
 
@@ -1827,20 +1786,38 @@
     container.innerHTML = html;
   }
 
-  // ==================== Tab 1 申請人連動與既有紀錄查詢 ====================
+  // ==================== Tab 1 申請人連動與既有紀錄查詢（步驟 1 按下一步才查詢） ====================
+  function buildCurrentLookupKey() {
+    return `${els.inputApplicant.value.trim()}||${els.inputGroup.value.trim()}||${cfg.toSlashDate(els.inputDate.value)}`;
+  }
+
+  /**
+   * 切換申請人／組別／日期時，若先前曾自動載入舊紀錄，立即清空舊紀錄殘留名單與表單內容
+   * （不會在輸入變動當下頻繁查詢後台，改於步驟 1 按「下一步」時統一查詢）
+   */
+  function handleBasicKeyChanged() {
+    state.lastLookupKey = '';
+    state.lookupMatches = [];
+    els.lookupBox.classList.add('hidden');
+    updateDuplicateMealBanner();
+
+    if (state.loadedFromRecord || state.editingRecordId) {
+      state.loadedFromRecord = false;
+      state.editingRecordId = '';
+      state.editingUpdatedAt = '';
+      state.forceNewBatch = false;
+      resetMealFormKeepApplicant(false);
+    }
+  }
+
   function handleApplicantChanged(applicantName, isTyping, clearGroup = false) {
     const clean = (applicantName || '').trim();
     const groups = state.applicantGroups[clean] || [];
 
     if (clearGroup) {
       els.inputGroup.value = '';
-      state.lookupMatches = [];
-      state.editingRecordId = '';
-      state.editingUpdatedAt = '';
-      state.forceNewBatch = false;
       clearContinueMealMode();
-      els.lookupBox.classList.add('hidden');
-      updateDuplicateMealBanner();
+      handleBasicKeyChanged();
     }
 
     if (groups.length > 0) {
@@ -1851,18 +1828,12 @@
     } else {
       els.groupHint.textContent = '選擇申請人後將自動列出負責組別';
     }
-    scheduleLookup();
   }
 
   function getGroupOptionsForApplicant(applicantVal) {
     const app = (applicantVal || '').trim();
     const assigned = state.applicantGroups[app] || [];
     return assigned.length > 0 ? assigned : state.allGroups;
-  }
-
-  function scheduleLookup() {
-    clearTimeout(lookupTimer);
-    lookupTimer = setTimeout(() => performLookup('', state.continueMealMode), 260);
   }
 
   async function performLookup(preferredRecordId = '', preserveForm = false) {
@@ -1875,6 +1846,8 @@
       state.editingRecordId = '';
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
+      state.loadedFromRecord = false;
+      state.lastLookupKey = '';
       els.lookupBox.classList.add('hidden');
       updateDuplicateMealBanner();
       return;
@@ -1883,12 +1856,14 @@
     try {
       const res = await api.lookupRecords(applicant, group, dateVal);
       state.lookupMatches = res.records || [];
+      state.lastLookupKey = buildCurrentLookupKey();
 
       if (preserveForm) {
         // 續報模式下只更新同日既有紀錄列表供防呆檢查，絕不覆蓋已帶入的名單與預切換餐別
         state.forceNewBatch = true;
         state.editingRecordId = '';
         state.editingUpdatedAt = '';
+        state.loadedFromRecord = false;
         renderLookupBox();
         updateDuplicateMealBanner();
         return;
@@ -1903,8 +1878,16 @@
         if (!target) target = state.lookupMatches[0];
         applyRecordToForm(target);
       } else {
-        state.editingRecordId = '';
-        state.editingUpdatedAt = '';
+        // 查無既有紀錄時，若先前有載入他組舊資料則清空，避免殘留
+        if (state.loadedFromRecord || state.editingRecordId) {
+          state.loadedFromRecord = false;
+          state.editingRecordId = '';
+          state.editingUpdatedAt = '';
+          resetMealFormKeepApplicant(false);
+        } else {
+          state.editingRecordId = '';
+          state.editingUpdatedAt = '';
+        }
       }
       renderLookupBox();
       updateDuplicateMealBanner();
@@ -1918,21 +1901,15 @@
     state.editingRecordId = rec.id || '';
     state.editingUpdatedAt = rec.updatedAt || '';
     state.forceNewBatch = false;
+    state.loadedFromRecord = true;
     clearContinueMealMode();
     resetMixedPortions();
 
     els.inputMealNames.value = rec.mealNames || '';
     els.inputNoMealNames.value = rec.noMealNames || '';
 
-    const idStd = (state.lists['身份'] || []).filter((x) => x !== '其他');
-    const recId = String(rec.identity || '').trim();
-    if (recId && !idStd.includes(recId)) {
-      els.inputIdentity.value = '其他';
-      els.inputIdentityOther.value = recId.replace(/^其他[：:]\s*/, '');
-    } else {
-      els.inputIdentity.value = recId;
-      els.inputIdentityOther.value = '';
-    }
+    const recId = String(rec.identity || '').trim().replace(/^其他[：:]\s*/, '');
+    els.inputIdentity.value = recId || '義工';
 
     const hasMeal = Number(rec.mealCount || 0) > 0;
     state.selectedMealType = hasMeal && rec.mealType !== '不用餐' ? (rec.mealType || '') : '';
@@ -1982,7 +1959,8 @@
 
     els.inputUtensils.value = rec.utensils || '';
     els.inputNotes.value = rec.notes || '';
-    els.inputNotesStep3.value = rec.notes || '';
+    // 茶水備註與用餐備註分開管理，不將用餐備註塞進茶水備註
+    els.inputTeaNotesStep4.value = '';
 
     renderAllOptionGroups();
     updateNamePreviews();
@@ -1999,13 +1977,14 @@
       state.editingRecordId = '';
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
+      state.lastLookupKey = '';
       els.lookupBox.classList.add('hidden');
     }
+    state.loadedFromRecord = false;
 
     els.inputMealNames.value = '';
     els.inputNoMealNames.value = '';
     els.inputIdentity.value = '義工';
-    els.inputIdentityOther.value = '';
     state.selectedMealType = '午齋';
     state.selectedPortion = '1';
     els.inputPortionOther.value = '';
@@ -2025,7 +2004,7 @@
 
     els.inputUtensils.value = '';
     els.inputNotes.value = '';
-    els.inputNotesStep3.value = '';
+    els.inputTeaNotesStep4.value = '';
 
     state.confirmMealNames = [];
     state.confirmNoMealNames = [];
@@ -2083,7 +2062,7 @@
     });
   }
 
-  // ==================== 四步驟切換與驗證 ====================
+  // ==================== 五步驟切換與驗證（1基本資料 → 2人員名單 → 3用餐填寫 → 4茶水點心 → 5確認儲存） ====================
   function goToStep(step) {
     state.currentStep = step;
 
@@ -2091,31 +2070,41 @@
     els.reportStep2.classList.toggle('hidden', step !== 2);
     els.reportStep3.classList.toggle('hidden', step !== 3);
     els.reportStep4.classList.toggle('hidden', step !== 4);
+    els.reportStep5.classList.toggle('hidden', step !== 5);
 
-    const indicators = [els.stepIndicator1, els.stepIndicator2, els.stepIndicator3, els.stepIndicator4];
+    const indicators = [
+      els.stepIndicator1,
+      els.stepIndicator2,
+      els.stepIndicator3,
+      els.stepIndicator4,
+      els.stepIndicator5
+    ];
     indicators.forEach((ind, idx) => {
       const sNum = idx + 1;
       ind.classList.toggle('active', sNum === step);
-      ind.classList.toggle('done', sNum < step && !(sNum === 2 && state.skipMealStep));
-      ind.classList.toggle('skipped', sNum === 2 && state.skipMealStep);
+      ind.classList.toggle('done', sNum < step && !(sNum === 3 && state.skipMealStep));
+      ind.classList.toggle('skipped', sNum === 3 && state.skipMealStep);
     });
 
     if (step === 2) {
+      renderLookupBox();
+      updateNamePreviews();
+    }
+
+    if (step === 3) {
       const cnt = parser.parseNames(els.inputMealNames.value).length;
-      els.step2MealCountHint.textContent = `本次用餐人數：${cnt} 人`;
+      els.step3MealCountHint.textContent = `本次用餐人數：${cnt} 人`;
       renderMixedPortionSection();
       updateDuplicateMealBanner();
     }
 
-    if (step === 3) {
-      els.step3NoMealBanner.classList.toggle('hidden', !state.skipMealStep);
-      els.step3NotesWrap.classList.toggle('hidden', !state.skipMealStep);
-      els.inputNotesStep3.value = els.inputNotes.value;
-      els.btnStep3Back.textContent = state.skipMealStep ? '← 上一步：基本與名單' : '← 上一步：用餐填寫';
+    if (step === 4) {
+      els.step4NoMealBanner.classList.toggle('hidden', !state.skipMealStep);
+      els.btnStep4Back.textContent = state.skipMealStep ? '← 上一步：人員名單' : '← 上一步：用餐填寫';
       renderStep3DrinkSection();
     }
 
-    if (step === 4) {
+    if (step === 5) {
       state.confirmMealNames = parser.parseNames(els.inputMealNames.value);
       state.confirmNoMealNames = parser.parseNames(els.inputNoMealNames.value);
       renderConfirmStep();
@@ -2124,7 +2113,7 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function validateStep1() {
+  function validateStep1Basic() {
     if (!els.inputApplicant.value.trim()) {
       showToast('請選擇或輸入「申請人」', 'warn');
       return false;
@@ -2137,24 +2126,38 @@
       showToast('請選擇「日期」', 'warn');
       return false;
     }
-    if (els.inputIdentity.value.trim() === '其他' && !els.inputIdentityOther.value.trim()) {
-      els.inputIdentityOther.focus();
-      showToast('選擇「身份：其他」時，請填寫其他身份內容（必填）', 'warn');
-      return false;
-    }
+    return true;
+  }
 
+  function validateStep2Names() {
     const mealNames = parser.parseNames(els.inputMealNames.value);
     const noMealNames = parser.parseNames(els.inputNoMealNames.value);
     if (mealNames.length === 0 && noMealNames.length === 0) {
       showToast('請至少填寫「用餐姓名」或「不用餐姓名」', 'warn');
       return false;
     }
-
     state.skipMealStep = mealNames.length === 0;
     return true;
   }
 
-  function validateStep2() {
+  /**
+   * 步驟 1 按下一步：確認基本資料後才查詢後台既有紀錄，並進入步驟 2 人員名單
+   */
+  async function proceedFromStep1ToStep2() {
+    if (!validateStep1Basic()) return;
+    const key = buildCurrentLookupKey();
+    if (key !== state.lastLookupKey) {
+      setLoading(true, '正在查詢該組既有回報紀錄...');
+      try {
+        await performLookup('', state.continueMealMode);
+      } finally {
+        setLoading(false);
+      }
+    }
+    goToStep(2);
+  }
+
+  function validateStep3Meal() {
     if (state.skipMealStep) return true;
     if (!state.selectedMealType) {
       showToast('請選擇「餐別」', 'warn');
@@ -2215,7 +2218,7 @@
     return true;
   }
 
-  function validateStep3() {
+  function validateStep4Tea() {
     if (state.step3Tea.selectedDrinks.has('其他') && !els.inputDrinkOther.value.trim()) {
       els.inputDrinkOther.focus();
       showToast('勾選「飲料：其他」時，請填寫其他飲料名稱（必填）', 'warn');
@@ -2229,13 +2232,13 @@
     return true;
   }
 
-  function syncConfirmNamesBackToStep1() {
+  function syncConfirmNamesBackToStep2() {
     els.inputMealNames.value = parser.joinNames(state.confirmMealNames);
     els.inputNoMealNames.value = parser.joinNames(state.confirmNoMealNames);
     updateNamePreviews();
   }
 
-  // ==================== 步驟 4：名單確認與儲存 ====================
+  // ==================== 步驟 5：名單確認與儲存 ====================
   function renderConfirmStep() {
     els.confirmMealCount.textContent = `${state.confirmMealNames.length} 人`;
     els.confirmNoMealCount.textContent = `${state.confirmNoMealNames.length} 人`;
@@ -2251,7 +2254,7 @@
       els.duplicateWarning.classList.add('hidden');
     }
 
-    // 防呆檢查：若開啟混搭餐量，步驟 4 增刪名單導致人數與混搭合計不符時立即阻擋
+    // 防呆檢查：若開啟混搭餐量，步驟 5 增刪名單導致人數與混搭合計不符時立即阻擋
     let isMixedMismatch = false;
     if (state.mixedPortionMode && state.confirmMealNames.length > 0) {
       const mixed = getMixedPortionEntries();
@@ -2259,8 +2262,8 @@
         isMixedMismatch = true;
         els.mixedMismatchWarning.classList.remove('hidden');
         els.mixedMismatchWarningText.textContent = mixed.hasInvalidCustomSpec
-          ? '步驟 2「其他餐量」尚未填入有效數字，請返回步驟 2 補填。'
-          : `目前用餐名單共 ${state.confirmMealNames.length} 人，但步驟 2 混搭餐量總計 ${mixed.totalAllocated} 人（相差 ${Math.abs(state.confirmMealNames.length - mixed.totalAllocated)} 人）。請先回步驟 2 調整一致後再儲存。`;
+          ? '步驟 3「其他餐量」尚未填入有效數字，請返回步驟 3 補填。'
+          : `目前用餐名單共 ${state.confirmMealNames.length} 人，但步驟 3 混搭餐量總計 ${mixed.totalAllocated} 人（相差 ${Math.abs(state.confirmMealNames.length - mixed.totalAllocated)} 人）。請先回步驟 3 調整一致後再儲存。`;
       } else {
         els.mixedMismatchWarning.classList.add('hidden');
       }
@@ -2384,8 +2387,9 @@
       ['送餐地點', hasMeal ? resolveLocationValue() || '（未選）' : '—'],
       ['用餐需求', hasMeal ? resolveNeedsValue() || '無' : '—'],
       ['餐具需求', hasMeal ? els.inputUtensils.value.trim() || '無' : '—'],
+      ['用餐備註', els.inputNotes.value.trim() || '無'],
       ['茶水點心', teaInfo.combinedSummary || '無（未填寫）'],
-      ['備註', els.inputNotes.value.trim() || '無']
+      ['茶水備註', els.inputTeaNotesStep4.value.trim() || '無']
     ];
 
     els.confirmSummaryGrid.innerHTML = items
@@ -2417,15 +2421,15 @@
     if (hasMeal) {
       state.skipMealStep = false;
       if (!state.selectedMealType || !resolveLocationValue()) {
-        syncConfirmNamesBackToStep1();
-        goToStep(2);
+        syncConfirmNamesBackToStep2();
+        goToStep(3);
         return showToast('您有新增用餐人員，請先補選「餐別」與「送餐地點」', 'warn');
       }
       if (state.mixedPortionMode) {
         const mixed = getMixedPortionEntries();
         if (mixed.hasInvalidCustomSpec || mixed.entries.length === 0 || mixed.totalAllocated !== cleanMeal.length) {
-          syncConfirmNamesBackToStep1();
-          goToStep(2);
+          syncConfirmNamesBackToStep2();
+          goToStep(3);
           return showToast(
             `混搭餐量人數（${mixed.totalAllocated} 人）與目前用餐名單（${cleanMeal.length} 人）不符，請先調整一致`,
             'warn'
@@ -2441,10 +2445,10 @@
       if (dupMatches.length > 0) {
         const prevCount = dupMatches.reduce((acc, r) => acc + Number(r.mealCount || 0), 0);
         const confirmDup = window.confirm(
-          `【防呆確認】\n「${els.inputGroup.value.trim()}」在 ${cfg.toSlashDate(els.inputDate.value)} 已有 ${dupMatches.length} 筆「${state.selectedMealType}」回報（共 ${prevCount} 人）。\n\n確定要再新增一筆「${state.selectedMealType}」嗎？\n（若原本是要改報其他餐別，請按「取消」並回步驟 2 切換餐別）`
+          `【防呆確認】\n「${els.inputGroup.value.trim()}」在 ${cfg.toSlashDate(els.inputDate.value)} 已有 ${dupMatches.length} 筆「${state.selectedMealType}」回報（共 ${prevCount} 人）。\n\n確定要再新增一筆「${state.selectedMealType}」嗎？\n（若原本是要改報其他餐別，請按「取消」並回步驟 3 切換餐別）`
         );
         if (!confirmDup) {
-          showToast('已取消送出，您可回步驟 2 確認餐別', 'info');
+          showToast('已取消送出，您可回步驟 3 確認餐別', 'info');
           return;
         }
       }
@@ -2470,7 +2474,8 @@
       temperature: teaData.temperature,
       totalB: teaData.totalB,
       snackCount: teaData.snackCount,
-      notes: commonBase.notes
+      // 獨立茶水點心備註，不再混入用餐備註
+      notes: els.inputTeaNotesStep4.value.trim()
     };
 
     // 保留本筆快照供存檔後「➕ 同組續報下一餐」使用
@@ -2479,7 +2484,6 @@
       group: commonBase.group,
       dateDash: els.inputDate.value,
       identity: els.inputIdentity.value.trim() || '義工',
-      identityOther: els.inputIdentityOther.value.trim(),
       mealNames: parser.joinNames(cleanMeal),
       mealType: commonBase.mealType
     };
@@ -3150,12 +3154,196 @@
         handleApplicantChanged(rec.applicant, true, false);
         applyDateLockState();
         switchTab('report');
-        goToStep(1);
         await performLookup(rec.id);
+        goToStep(2);
       });
 
       els.queryTableBody.appendChild(tr);
     });
+  }
+
+  // ==================== 前一晚備餐統計回報（LINE 文字產出與分享） ====================
+  function getFilteredQueryData() {
+    const kw = els.queryKeyword.value.trim().toLowerCase();
+    const list = state.queryRecords.filter((r) => {
+      if (!kw) return true;
+      const hay = `${r.applicant} ${r.group} ${r.location} ${r.mealNames} ${r.noMealNames} ${r.notes} ${r.utensils} ${r.needs} ${r.drink}`.toLowerCase();
+      return hay.includes(kw);
+    });
+    const teaList = state.queryTeaRecords.filter((t) => {
+      if (!kw) return true;
+      const hay = `${t.applicant} ${t.group} ${t.drinkDetails} ${t.pickupTime} ${t.notes}`.toLowerCase();
+      return hay.includes(kw);
+    });
+    return { list, teaList };
+  }
+
+  function buildLinePrepReportText() {
+    const fromSlash = cfg.toSlashDate(els.queryDateFrom.value);
+    const toSlash = cfg.toSlashDate(els.queryDateTo.value || els.queryDateFrom.value);
+    const mealFilter = els.queryMealType.value;
+    const kw = els.queryKeyword.value.trim();
+    const { list, teaList } = getFilteredQueryData();
+
+    const fmtDateTitle = (slash) => {
+      const wk = cfg.getChineseWeekday(slash).replace(/^週/, '');
+      return `${slash.slice(5)} (${wk})`;
+    };
+
+    const dateTitle = fromSlash === toSlash ? fmtDateTitle(fromSlash) : `${fmtDateTitle(fromSlash)} ～ ${fmtDateTitle(toSlash)}`;
+    const filterTag = mealFilter && mealFilter !== '全部' ? `【${mealFilter}】` : '';
+
+    const lines = [];
+    lines.push(`📅 ${dateTitle} ${filterTag}備餐統計回報${kw ? `（篩選：${kw}）` : ''}`);
+    lines.push('━━━━━━━━━━━━━━');
+
+    const portionMap = {};
+    const locMap = {};
+    let totalMeals = 0;
+    let totalNoMeals = 0;
+    let mealBatchCount = 0;
+
+    list.forEach((r) => {
+      const mc = Number(r.mealCount || 0);
+      const nmc = Number(r.noMealCount || 0);
+      totalMeals += mc;
+      totalNoMeals += nmc;
+      if (mc > 0) {
+        mealBatchCount += 1;
+        const pKey = normalizePortionStr(r.portion || '1');
+        portionMap[pKey] = (portionMap[pKey] || 0) + mc;
+        const loc = r.location || '未選';
+        locMap[loc] = (locMap[loc] || 0) + mc;
+      }
+    });
+
+    const pParts = Object.entries(portionMap)
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([k, v]) => `${k}B×${v}`);
+    const locParts = Object.entries(locMap).map(([k, v]) => `${k} ${v}`);
+
+    const totalTeaB = Math.round(teaList.reduce((acc, t) => acc + Number(t.totalB || 0), 0) * 100) / 100;
+    const totalSnacks = teaList.reduce((acc, t) => acc + Number(t.snackCount || 0), 0);
+
+    lines.push(`🍱 總用餐份數：${totalMeals} 份（${mealBatchCount} 筆）`);
+    if (pParts.length) lines.push(`・餐量分佈：${pParts.join('、')}`);
+    if (locParts.length) lines.push(`・地點分佈：${locParts.join('、')}`);
+    if (totalNoMeals > 0) lines.push(`🙌 不用餐：${totalNoMeals} 人`);
+    lines.push(`🍵 茶水點心：${totalTeaB} B｜點心 ${totalSnacks} 份（${teaList.length} 筆）`);
+
+    // 依日期 → 餐別 → 地點整理各組明細（合併同組混搭餐量）
+    const mealActive = list.filter((r) => Number(r.mealCount || 0) > 0);
+    if (mealActive.length > 0) {
+      const byDate = new Map();
+      mealActive.forEach((r) => {
+        if (!byDate.has(r.date)) byDate.set(r.date, []);
+        byDate.get(r.date).push(r);
+      });
+      const sortedDates = Array.from(byDate.keys()).sort();
+      const mealOrder = ['早齋', '午齋', '藥石'];
+
+      sortedDates.forEach((dKey) => {
+        lines.push('');
+        if (sortedDates.length > 1) {
+          lines.push(`【${fmtDateTitle(dKey)} 用餐明細】`);
+        } else {
+          lines.push('【用餐明細】');
+        }
+        const dayRecs = byDate.get(dKey);
+        const mealTypes = Array.from(new Set(dayRecs.map((r) => r.mealType || '午齋'))).sort((a, b) => {
+          const ia = mealOrder.indexOf(a);
+          const ib = mealOrder.indexOf(b);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+
+        mealTypes.forEach((mt) => {
+          const mtRecs = dayRecs.filter((r) => (r.mealType || '午齋') === mt);
+          const mtTotal = mtRecs.reduce((s, r) => s + Number(r.mealCount || 0), 0);
+          lines.push(`▸ ${mt}（${mtTotal} 份）`);
+
+          const agg = window.MealExcelExporter.aggregateRecords(mtRecs);
+          const byLoc = new Map();
+          agg.forEach((item) => {
+            if (!byLoc.has(item.location)) byLoc.set(item.location, []);
+            byLoc.get(item.location).push(item);
+          });
+
+          byLoc.forEach((items, loc) => {
+            const locSum = items.reduce((s, it) => s + Object.values(it.counts).reduce((a, b) => a + b, 0), 0);
+            lines.push(`📍 ${loc}（${locSum} 份）`);
+            items.forEach((it) => {
+              const pStr = Object.entries(it.counts)
+                .filter(([, v]) => v > 0)
+                .sort((a, b) => Number(a[0]) - Number(b[0]))
+                .map(([k, v]) => `${k}B×${v}`)
+                .join('、');
+              const extra = [it.special, it.notes].filter(Boolean).join('／');
+              lines.push(`・${it.group}：${pStr}${extra ? `（${extra}）` : ''}`);
+            });
+          });
+        });
+      });
+    }
+
+    if (teaList.length > 0) {
+      lines.push('');
+      lines.push('【茶水點心明細】');
+      const pickupOrder = ['早齋後', '午齋後'];
+      const sortedTea = teaList.slice().sort((a, b) => {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        const pa = pickupOrder.indexOf(a.pickupTime);
+        const pb = pickupOrder.indexOf(b.pickupTime);
+        return (pa === -1 ? 99 : pa) - (pb === -1 ? 99 : pb);
+      });
+      sortedTea.forEach((t) => {
+        const parts = [];
+        if (t.drinkDetails) parts.push(t.drinkDetails);
+        if (Number(t.snackCount || 0) > 0) parts.push(`點心 ${t.snackCount}份`);
+        const datePrefix = fromSlash !== toSlash ? `${t.date.slice(5)} ` : '';
+        const noteStr = t.notes ? `（${t.notes}）` : '';
+        lines.push(`・${datePrefix}[${t.pickupTime || '未指定'}] ${t.group}：${parts.join('、') || '無'}${noteStr}`);
+      });
+    }
+
+    if (mealActive.length === 0 && teaList.length === 0 && totalNoMeals === 0) {
+      lines.push('');
+      lines.push('（此查詢條件下尚無用餐與茶水點心資料）');
+    }
+
+    return lines.join('\n');
+  }
+
+  async function openLineReportModal() {
+    if (!state.queryHasLoaded) {
+      await runQuery();
+    }
+    const text = buildLinePrepReportText();
+    els.lineReportTextarea.value = text;
+    els.lineReportModal.classList.remove('hidden');
+  }
+
+  function closeLineReportModal() {
+    els.lineReportModal.classList.add('hidden');
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) {
+        // fallback below
+      }
+    }
+    const ta = els.lineReportTextarea;
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    try {
+      return document.execCommand('copy');
+    } catch (e) {
+      return false;
+    }
   }
 
   // ==================== 匯出此日 Excel 報表中心（三合一） ====================
@@ -3512,8 +3700,8 @@
       renderMixedPortionSection();
     });
     els.btnFixMixedPortion.addEventListener('click', () => {
-      syncConfirmNamesBackToStep1();
-      goToStep(2);
+      syncConfirmNamesBackToStep2();
+      goToStep(3);
     });
     els.closeCloudErrorModalBtn.addEventListener('click', closeCloudErrorModal);
     els.dismissCloudErrorModalBtn.addEventListener('click', closeCloudErrorModal);
@@ -3569,102 +3757,120 @@
       switchTab('query', { restoreScrollY: state.queryContext.scrollY });
     });
 
-    // 步驟指示器
-    [els.stepIndicator1, els.stepIndicator2, els.stepIndicator3, els.stepIndicator4].forEach((ind) => {
-      ind.addEventListener('click', () => {
+    // 步驟指示器（五步驟：1 基本資料 → 2 人員名單 → 3 用餐填寫 → 4 茶水點心 → 5 確認儲存）
+    [
+      els.stepIndicator1,
+      els.stepIndicator2,
+      els.stepIndicator3,
+      els.stepIndicator4,
+      els.stepIndicator5
+    ].forEach((ind) => {
+      ind.addEventListener('click', async () => {
         const target = Number(ind.dataset.step);
         if (target === state.currentStep) return;
-        if (target === 2 && state.skipMealStep) {
+        if (target === 3 && state.skipMealStep) {
           showToast('本筆無人用餐，已略過「用餐填寫」步驟', 'info');
           return;
         }
-        if (state.currentStep === 4) syncConfirmNamesBackToStep1();
+        if (state.currentStep === 5) syncConfirmNamesBackToStep2();
 
-        if (state.isLocked || target < state.currentStep) {
+        if (target < state.currentStep) {
           goToStep(target);
           return;
         }
-        if (state.currentStep === 1 && !validateStep1()) return;
-        if (target >= 3 && !state.skipMealStep && !validateStep2()) {
+        if (state.currentStep === 1) {
+          if (!validateStep1Basic()) return;
+          const key = buildCurrentLookupKey();
+          if (key !== state.lastLookupKey) {
+            setLoading(true, '正在查詢該組既有回報紀錄...');
+            try {
+              await performLookup('', state.continueMealMode);
+            } finally {
+              setLoading(false);
+            }
+          }
+          if (target === 2) {
+            goToStep(2);
+            return;
+          }
+        }
+        if (state.isLocked) {
+          goToStep(target);
+          return;
+        }
+        if (target >= 3 && !validateStep2Names()) {
           goToStep(2);
           return;
         }
-        if (target >= 4 && !validateStep3()) {
+        if (target >= 4 && !state.skipMealStep && !validateStep3Meal()) {
           goToStep(3);
+          return;
+        }
+        if (target >= 5 && !validateStep4Tea()) {
+          goToStep(4);
           return;
         }
         goToStep(target);
       });
     });
 
-    // Tab 1 Combobox
+    // Tab 1 Combobox（電腦與手機皆統一開啟選擇器彈窗，列出全部項目＋搜尋與自訂輸入）
     setupCombobox({
       inputEl: els.inputApplicant,
-      dropdownEl: els.dropdownApplicant,
       title: '選擇申請人（護淨）',
       getOptions: () => state.lists['申請人'] || [],
       onSelect: (val, isTyping) => handleApplicantChanged(val, isTyping, true)
     });
     setupCombobox({
       inputEl: els.inputGroup,
-      dropdownEl: els.dropdownGroup,
       title: '選擇組別 / 單位',
       getOptions: () => getGroupOptionsForApplicant(els.inputApplicant.value),
-      onSelect: () => scheduleLookup()
+      onSelect: () => handleBasicKeyChanged()
     });
     setupCombobox({
       inputEl: els.inputIdentity,
-      dropdownEl: els.dropdownIdentity,
-      title: '選擇身份',
-      getOptions: () => withOtherOption(state.lists['身份'] || []),
-      onSelect: (val) => {
-        syncOtherInputsVisibility();
-        if (val === '其他') els.inputIdentityOther.focus();
-      }
+      title: '選擇身份（或自行輸入）',
+      getOptions: () => (state.lists['身份'] || []).filter((x) => x !== '其他'),
+      onSelect: () => {}
     });
 
     // Tab 2 茶水頁 Combobox
     setupCombobox({
       inputEl: els.teaApplicant,
-      dropdownEl: els.dropdownTeaApplicant,
       title: '選擇申請人姓名',
       getOptions: () => state.lists['申請人'] || [],
       onSelect: (val, isTyping) => handleTeaApplicantChanged(val, isTyping, true)
     });
     setupCombobox({
       inputEl: els.teaGroup,
-      dropdownEl: els.dropdownTeaGroup,
       title: '選擇單位 / 組別',
       getOptions: () => getGroupOptionsForApplicant(els.teaApplicant.value),
       onSelect: () => scheduleTeaLookup()
     });
 
-    // Tab 1 日期
-    els.inputDate.addEventListener('change', () => {
+    // Tab 1 日期（變更時僅更新鎖定狀態並清空已載入舊紀錄殘留，不頻繁打後台，按下一步才查詢）
+    const onTab1DateChanged = () => {
       applyDateLockState();
-      scheduleLookup();
-    });
+      handleBasicKeyChanged();
+    };
+    els.inputDate.addEventListener('change', onTab1DateChanged);
     els.btnDateToday.addEventListener('click', () => {
       els.inputDate.value = cfg.getTaipeiNowParts().dateDash;
-      applyDateLockState();
-      scheduleLookup();
+      onTab1DateChanged();
     });
     els.btnDateTomorrow.addEventListener('click', () => {
       const today = cfg.getTaipeiNowParts().dateDash;
       els.inputDate.value = addDaysToDashDate(today, 1);
-      applyDateLockState();
-      scheduleLookup();
+      onTab1DateChanged();
     });
     els.btnDateNextDay.addEventListener('click', () => {
       const base = els.inputDate.value || cfg.getTaipeiNowParts().dateDash;
       els.inputDate.value = addDaysToDashDate(base, 1);
-      applyDateLockState();
-      scheduleLookup();
+      onTab1DateChanged();
     });
     els.btnDateDemo1219.addEventListener('click', () => {
       els.inputDate.value = '2026-12-19';
-      applyDateLockState();
-      scheduleLookup();
+      onTab1DateChanged();
     });
 
     // Tab 2 茶水頁日期
@@ -3712,10 +3918,6 @@
     // 姓名即時解析
     els.inputMealNames.addEventListener('input', updateNamePreviews);
     els.inputNoMealNames.addEventListener('input', updateNamePreviews);
-
-    // 備註雙向同步
-    els.inputNotes.addEventListener('input', () => { els.inputNotesStep3.value = els.inputNotes.value; });
-    els.inputNotesStep3.addEventListener('input', () => { els.inputNotes.value = els.inputNotesStep3.value; });
 
     // 其他飲料名稱即時同步數量列標題
     els.inputDrinkOther.addEventListener('input', renderStep3DrinkSection);
@@ -3771,27 +3973,29 @@
       showToast('已清除茶水申請內容', 'info');
     });
 
-    // Tab 1 四步驟前後按鈕
-    els.btnStep1Next.addEventListener('click', () => {
-      if (state.isLocked) return goToStep(state.skipMealStep ? 3 : 2);
-      if (!validateStep1()) return;
-      goToStep(state.skipMealStep ? 3 : 2);
-    });
+    // Tab 1 五步驟前後按鈕
+    els.btnStep1Next.addEventListener('click', proceedFromStep1ToStep2);
     els.btnStep2Back.addEventListener('click', () => goToStep(1));
     els.btnStep2Next.addEventListener('click', () => {
-      if (state.isLocked) return goToStep(3);
-      if (!validateStep2()) return;
-      goToStep(3);
+      if (state.isLocked) return goToStep(state.skipMealStep ? 4 : 3);
+      if (!validateStep2Names()) return;
+      goToStep(state.skipMealStep ? 4 : 3);
     });
-    els.btnStep3Back.addEventListener('click', () => goToStep(state.skipMealStep ? 1 : 2));
+    els.btnStep3Back.addEventListener('click', () => goToStep(2));
     els.btnStep3Next.addEventListener('click', () => {
       if (state.isLocked) return goToStep(4);
-      if (!validateStep3()) return;
+      if (!validateStep3Meal()) return;
       goToStep(4);
     });
-    els.btnStep4Back.addEventListener('click', () => {
-      if (!state.isLocked) syncConfirmNamesBackToStep1();
-      goToStep(3);
+    els.btnStep4Back.addEventListener('click', () => goToStep(state.skipMealStep ? 2 : 3));
+    els.btnStep4Next.addEventListener('click', () => {
+      if (state.isLocked) return goToStep(5);
+      if (!validateStep4Tea()) return;
+      goToStep(5);
+    });
+    els.btnStep5Back.addEventListener('click', () => {
+      if (!state.isLocked) syncConfirmNamesBackToStep2();
+      goToStep(4);
     });
 
     els.btnSaveReport.addEventListener('click', handleSaveReport);
@@ -3844,9 +4048,28 @@
       runQuery();
     });
 
-    // 查詢分頁與三合一匯出彈窗
+    // 查詢分頁、LINE 備餐回報與三合一匯出彈窗
     els.btnRunQuery.addEventListener('click', runQuery);
     els.queryKeyword.addEventListener('input', renderQueryResults);
+    els.btnOpenLineReport.addEventListener('click', openLineReportModal);
+    els.closeLineReportModalBtn.addEventListener('click', closeLineReportModal);
+    els.cancelLineReportModalBtn.addEventListener('click', closeLineReportModal);
+    els.lineReportModal.addEventListener('click', (e) => {
+      if (e.target === els.lineReportModal) closeLineReportModal();
+    });
+    els.btnCopyLineReport.addEventListener('click', async () => {
+      const ok = await copyTextToClipboard(els.lineReportTextarea.value);
+      showToast(ok ? '已複製備餐回報文字，可直接貼到 LINE！' : '請長按文字框手動複製', ok ? 'success' : 'warn');
+    });
+    els.btnShareLineReport.addEventListener('click', async () => {
+      const text = els.lineReportTextarea.value.trim();
+      if (!text) return showToast('目前沒有可傳送的文字內容', 'warn');
+      // 同步複製一份到剪貼簿當備援
+      await copyTextToClipboard(text);
+      const lineUrl = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
+      window.open(lineUrl, '_blank', 'noopener');
+      showToast('已開啟 LINE 傳送（同時已複製備份至剪貼簿）', 'success');
+    });
     els.btnQueryExportExcel.addEventListener('click', () => {
       openExportModal(els.queryDateFrom.value, els.queryMealType.value);
     });
@@ -3891,10 +4114,7 @@
     updateNamePreviews();
 
     await initDataFromSource();
-    const restored = restoreUpdateDraftIfAny();
-    if (!restored && els.inputApplicant.value && els.inputGroup.value) {
-      await performLookup();
-    }
+    restoreUpdateDraftIfAny();
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);

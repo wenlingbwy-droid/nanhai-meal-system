@@ -1187,6 +1187,50 @@
     return candidate;
   }
 
+  /**
+   * 合併取餐登記表中由「名稱N人」展開之連續編號名單（例如 種義1~種義39 → 單格「種義39人」，人數仍為 39）
+   */
+  function consolidateGroupRosterEntries(entries) {
+    const result = [];
+    let i = 0;
+    while (i < entries.length) {
+      const cur = entries[i];
+      const mStart = String(cur.rawName || '').match(/^(.+?)(\d+)$/);
+      if (mStart && Number(mStart[2]) === 1) {
+        const prefix = mStart[1];
+        let runLen = 1;
+        let anySpecial = Boolean(cur.isSpecial);
+        while (i + runLen < entries.length) {
+          const nxt = entries[i + runLen];
+          const mNext = String(nxt.rawName || '').match(/^(.+?)(\d+)$/);
+          if (mNext && mNext[1] === prefix && Number(mNext[2]) === runLen + 1) {
+            if (nxt.isSpecial) anySpecial = true;
+            runLen += 1;
+          } else {
+            break;
+          }
+        }
+        if (runLen >= 2) {
+          const compactName = `${prefix}${runLen}人`;
+          result.push({
+            rawName: compactName,
+            displayName: anySpecial ? `${compactName} ★` : compactName,
+            headcount: runLen,
+            isSpecial: anySpecial
+          });
+          i += runLen;
+          continue;
+        }
+      }
+      result.push({
+        ...cur,
+        headcount: cur.headcount || 1
+      });
+      i += 1;
+    }
+    return result;
+  }
+
   function buildPickupRosterWorkbook({ dateStr, mealType = '午齋', records = [] }) {
     const ExcelJS = getExcelJS();
     const wb = new ExcelJS.Workbook();
@@ -1283,16 +1327,19 @@
           if (isSpecial) specialCount += 1;
           groupEntriesMap.get(gName).push({
             rawName: n,
-            displayName: isSpecial ? `${n} ★` : n
+            displayName: isSpecial ? `${n} ★` : n,
+            headcount: 1,
+            isSpecial
           });
         });
       });
 
       const uniqueGroupCount = groupEntriesMap.size;
 
-      // 單組超過 10 人自動拆為 組名(1)、組名(2)...
+      // 先將同組內連續編號團體名單合併為 1 格（如 種義1~種義39 → 種義39人），超過 10 格才拆為 組名(1)、組名(2)...
       const columnsData = [];
-      groupEntriesMap.forEach((entries, gName) => {
+      groupEntriesMap.forEach((rawEntries, gName) => {
+        const entries = consolidateGroupRosterEntries(rawEntries);
         if (entries.length <= MAX_NAMES_PER_COL) {
           columnsData.push({ label: gName, entries });
         } else {
@@ -1341,9 +1388,10 @@
           const colIdx = 2 + i;
           const colObj = bandCols[i];
           if (colObj) {
+            const colHeadcount = colObj.entries.reduce((acc, e) => acc + (e.headcount || 1), 0);
             gRow.getCell(colIdx).value = colObj.label;
-            cRow.getCell(colIdx).value = colObj.entries.length;
-            bandSum += colObj.entries.length;
+            cRow.getCell(colIdx).value = colHeadcount;
+            bandSum += colHeadcount;
           } else {
             gRow.getCell(colIdx).value = '';
             cRow.getCell(colIdx).value = null;
@@ -1509,6 +1557,7 @@
     downloadTeaSnackExcel,
     downloadPickupRosterExcel,
     aggregateRecords,
-    expandTeaRowsForExcel
+    expandTeaRowsForExcel,
+    consolidateGroupRosterEntries
   };
 });
