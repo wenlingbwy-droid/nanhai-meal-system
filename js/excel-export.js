@@ -1,7 +1,7 @@
 /**
  * 南海寺用餐回報及統計系統 — Excel 報表匯出器（三合一大全套）
- * 1. 餐點登記及配送明細表（雙工作表，純數字餐量 0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態其他規格）
- * 2. 飲料與點心訂購登記表（完全比照 飲料與點心訂購登記表_15人版-v7.xlsx，含早齋後/午齋後/全天總計公式）
+ * 1. 餐點登記及配送明細表（雙工作表，純數字餐量 0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態特殊餐欄位、$G$4 動態標題公式、空白列隱藏、0 顯示 -）
+ * 2. 茶水點心登記表（動態帶入後台清單飲料欄、含早齋後/午齋後/全天總計公式、空白列隱藏、無尾端小數點、0 顯示 -）
  * 3. 取餐登記表（實名制簽到表，完全比照 取餐登記表.pdf，依送餐地點分頁、一排最多14組10列、自動縮字）
  */
 (function (root, factory) {
@@ -12,6 +12,10 @@
   }
 })(typeof self !== 'undefined' ? self : this, function (ExcelJSRef) {
   const STANDARD_PORTIONS = ['0.5', '0.7', '1', '1.5', '2'];
+  // 統計數值格式：不產生尾端小數點（如 2.），且數值為 0 時統一顯示 "-"
+  const INT_DASH_FMT = '#,##0;-#,##0;"-"';
+  const DEC_DASH_FMT = 'General;-General;"-"';
+  const GROUP_DASH_FMT = '#,##0" 組";-#,##0" 組";"-"';
   const DEFAULT_ROUTE_STATIONS = [
     '巡查亭',
     '客1',
@@ -117,8 +121,20 @@
   }
 
   // ============================================================================
-  // 報表 1：餐點登記及配送明細表（0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態其他規格）
+  // 報表 1：餐點登記及配送明細表（0.5 / 0.7 / 1 / 1.5 / 2 ＋ 動態特殊餐欄位）
   // ============================================================================
+  function getSpecialMealName(rec) {
+    const sm = String((rec && rec.specialMeal) || '').trim();
+    if (!sm || sm === '一般') return '';
+    return sm;
+  }
+
+  function getRecordQtyKey(rec) {
+    const sm = getSpecialMealName(rec);
+    if (sm) return `S:${sm}`;
+    return `P:${normalizePortionKey(rec && rec.portion)}`;
+  }
+
   function formatSpecialCol(rec) {
     const items = [];
     const pushTokens = (raw) => {
@@ -136,32 +152,57 @@
     return items.join('、');
   }
 
-  function collectPortionKeys(records) {
-    const keys = STANDARD_PORTIONS.slice();
+  /**
+   * 彙整數量欄定義（固定 G~K 為 0.5B~2B；如有自訂數字餐量排在其後；如有特殊餐則接續於 K 欄之後）
+   */
+  function collectQtyColumns(records) {
+    const cols = STANDARD_PORTIONS.map((p) => ({
+      key: `P:${p}`,
+      label: `${p}B`,
+      isSpecialMeal: false
+    }));
+    const seen = new Set(cols.map((c) => c.key));
+    const customPortions = [];
+    const specialMeals = [];
+
     (records || []).forEach((rec) => {
       if (Number(rec.mealCount || 0) <= 0) return;
-      const p = normalizePortionKey(rec.portion);
-      if (p && !keys.includes(p)) keys.push(p);
+      const sm = getSpecialMealName(rec);
+      if (sm) {
+        const key = `S:${sm}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          specialMeals.push({ key, label: sm, isSpecialMeal: true });
+        }
+      } else {
+        const p = normalizePortionKey(rec.portion);
+        const key = `P:${p}`;
+        if (p && !seen.has(key)) {
+          seen.add(key);
+          customPortions.push({ key, label: `${p}B`, isSpecialMeal: false });
+        }
+      }
     });
-    return keys;
+
+    return [...cols, ...customPortions, ...specialMeals];
   }
 
-  function makeEmptyCounts(portionKeys) {
+  function makeEmptyCounts(qtyColumns) {
     const obj = {};
-    portionKeys.forEach((k) => { obj[k] = 0; });
+    qtyColumns.forEach((c) => { obj[c.key] = 0; });
     return obj;
   }
 
-  function formatPortionSummary(counts, portionKeys) {
+  function formatQtySummary(counts, qtyColumns) {
     const parts = [];
-    portionKeys.forEach((k) => {
-      if ((counts[k] || 0) > 0) parts.push(`${k}B×${counts[k]}`);
+    (qtyColumns || []).forEach((c) => {
+      if ((counts[c.key] || 0) > 0) parts.push(`${c.label}×${counts[c.key]}`);
     });
     return parts.join('、');
   }
 
-  function aggregateRecords(records, portionKeys) {
-    const keys = portionKeys || collectPortionKeys(records);
+  function aggregateRecords(records, qtyColumns) {
+    const cols = qtyColumns || collectQtyColumns(records);
     const active = (records || []).filter((r) => Number(r.mealCount || 0) > 0);
     const map = new Map();
 
@@ -170,7 +211,7 @@
       const group = String(rec.group || rec.applicant || '未填組別').trim();
       const special = formatSpecialCol(rec);
       const notes = String(rec.notes || '').trim();
-      const portion = normalizePortionKey(rec.portion);
+      const qKey = getRecordQtyKey(rec);
       const qty = Number(rec.mealCount || 0);
 
       const key = `${location}||${group}||${special}||${notes}`;
@@ -180,20 +221,20 @@
           group,
           special,
           notes,
-          counts: makeEmptyCounts(keys)
+          counts: makeEmptyCounts(cols)
         });
       }
       const entry = map.get(key);
-      entry.counts[portion] = (entry.counts[portion] || 0) + qty;
+      entry.counts[qKey] = (entry.counts[qKey] || 0) + qty;
     });
 
     return Array.from(map.values());
   }
 
-  function buildMidFormulaDynamic(rowNum, portionKeys) {
-    const terms = portionKeys.map((k, idx) => {
+  function buildMidFormulaDynamic(rowNum, qtyColumns) {
+    const terms = qtyColumns.map((colDef, idx) => {
       const colL = colNumToLetter(7 + idx);
-      return `IF(${colL}${rowNum}>0,"、${k}B×"&${colL}${rowNum},"")`;
+      return `IF(${colL}${rowNum}>0,"、"&$${colL}$4&"×"&${colL}${rowNum},"")`;
     });
     return `IFERROR(MID(${terms.join('&')},2,200),"")`;
   }
@@ -203,8 +244,8 @@
     return `IFERROR(MID(${terms.join('&')},2,1000),"")`;
   }
 
-  function computeRowDetailText(item, portionKeys) {
-    const summary = formatPortionSummary(item.counts, portionKeys);
+  function computeRowDetailText(item, qtyColumns) {
+    const summary = formatQtySummary(item.counts, qtyColumns);
     if (!summary) return '';
     const label = item.group || '未填組別';
     const extra = [summary, item.special, item.notes].filter(Boolean).join('，');
@@ -221,16 +262,15 @@
     const { y, m, d } = parseDateParts(dateStr);
     const mmdd = `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
     const wk = weekdayZh(y, m, d);
-    const excelDate = new Date(Date.UTC(y, m - 1, d));
 
-    const portionKeys = collectPortionKeys(records);
-    const pCount = portionKeys.length; // 預設 5 (G~K)，若有自訂規格自動往右加欄
+    const qtyColumns = collectQtyColumns(records);
+    const pCount = qtyColumns.length; // 預設 5 (G~K)，有特殊餐或自訂餐量自動往 K 欄右側加欄
     const lastQtyColIdx = 6 + pCount;
     const lastQtyColL = colNumToLetter(lastQtyColIdx);
     const detailColIdx = lastQtyColIdx + 1;
     const detailColL = colNumToLetter(detailColIdx);
 
-    const aggregated = aggregateRecords(records, portionKeys);
+    const aggregated = aggregateRecords(records, qtyColumns);
     const selfPickupRows = aggregated.filter((x) => x.location === '自取');
     const classroomRows = aggregated.filter((x) => x.location === '義工教室');
     const otherRows = aggregated.filter((x) => x.location !== '自取' && x.location !== '義工教室');
@@ -245,7 +285,7 @@
       group: '',
       special: '',
       notes: '',
-      counts: makeEmptyCounts(portionKeys),
+      counts: makeEmptyCounts(qtyColumns),
       isBlank: true
     });
 
@@ -272,41 +312,25 @@
       { width: 9 },
       { width: 22 },
       { width: 30 },
-      ...portionKeys.map(() => ({ width: 7 })),
+      ...qtyColumns.map((colDef) => ({
+        width: colDef.isSpecialMeal ? Math.max(8.5, colDef.label.length * 2 + 2) : 7
+      })),
       { width: 38 }
     ];
 
     ws1.getRow(1).height = 27.6;
     ws1.getRow(2).height = 7.8;
-    ws1.mergeCells('A1:D1');
+    ws1.mergeCells('A1:F1');
     ws1.mergeCells(`G1:${detailColL}2`);
 
-    ws1.getCell('A1').value = {
-      formula: `TEXT(F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY(F1,1),1)&") ${mealType}登記及配送明細表"`,
-      result: `${mmdd} (${wk}) ${mealType}登記及配送明細表`
-    };
+    ws1.getCell('A1').value = `${mmdd}(${wk}) ${mealType}登記及配送明細表`;
     styleCell(ws1.getCell('A1'), {
       font: { bold: true, size: 14, color: { argb: 'FF1F4E78' } },
       alignment: { vertical: 'middle', horizontal: 'left' }
     });
 
-    ws1.getCell('E1').value = '用餐日期：';
-    styleCell(ws1.getCell('E1'), {
-      font: { bold: true, size: 10, color: { argb: 'FF000000' } },
-      alignment: { vertical: 'middle', horizontal: 'right' }
-    });
-
-    ws1.getCell('F1').value = excelDate;
-    styleCell(ws1.getCell('F1'), {
-      font: { bold: true, size: 11, color: { argb: 'FF0000FF' } },
-      fill: 'FFFFF2CC',
-      alignment: { vertical: 'middle', horizontal: 'center' },
-      border: THIN_BORDER,
-      numFmt: 'YYYY/MM/DD'
-    });
-
     ws1.getCell('G1').value =
-      '※ 說明：左側 A~F 欄為各組窗口核對與供餐配送檢視區（列印範圍）；右側為餐量登記輸入區（修改 F1 日期可自動更新標題）。';
+      '※ 說明：左側 A~F 欄為各組窗口核對與供餐配送檢視區（列印範圍）；右側為餐量與特殊餐數量登記輸入區（不列印）。';
     styleCell(ws1.getCell('G1'), {
       font: { size: 10, color: { argb: 'FF595959' } },
       alignment: { vertical: 'middle', horizontal: 'left', wrapText: true }
@@ -350,7 +374,7 @@
       '總份數',
       '特殊餐 / 餐具需求',
       '包裝與特殊需求備註',
-      ...portionKeys.map((k) => `${k}B`),
+      ...qtyColumns.map((c) => c.label),
       '系統組裝明細'
     ];
     headers1.forEach((h, i) => {
@@ -371,7 +395,7 @@
 
     function writeZone(rows, subtotalLabel) {
       const startRow = cursor;
-      const zoneCounts = makeEmptyCounts(portionKeys);
+      const zoneCounts = makeEmptyCounts(qtyColumns);
       let zoneGroupCount = 0;
       const zoneSpecials = [];
       const zoneDetails = [];
@@ -387,26 +411,29 @@
         row.height = 24.6;
         const fillColor = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF9FAFC';
 
-        const rowSum = portionKeys.reduce((acc, k) => acc + (item.counts[k] || 0), 0);
-        const summaryStr = formatPortionSummary(item.counts, portionKeys);
-        const detailStr = computeRowDetailText(item, portionKeys);
+        const rowSum = qtyColumns.reduce((acc, c) => acc + (item.counts[c.key] || 0), 0);
+        const summaryStr = formatQtySummary(item.counts, qtyColumns);
+        const detailStr = computeRowDetailText(item, qtyColumns);
 
         if (rowSum > 0) {
           zoneGroupCount += 1;
-          portionKeys.forEach((k) => { zoneCounts[k] += item.counts[k] || 0; });
+          qtyColumns.forEach((c) => { zoneCounts[c.key] += item.counts[c.key] || 0; });
+        } else {
+          // 無資料的送餐地點分類列自動隱藏（保留列以維持工作表 2 公式連動）
+          row.hidden = true;
         }
         if (item.special) zoneSpecials.push(item.special);
         if (detailStr) zoneDetails.push(detailStr);
 
         row.getCell(1).value = item.location;
         row.getCell(2).value = item.group || '';
-        row.getCell(3).value = { formula: buildMidFormulaDynamic(r, portionKeys), result: summaryStr };
+        row.getCell(3).value = { formula: buildMidFormulaDynamic(r, qtyColumns), result: summaryStr };
         row.getCell(4).value = { formula: `IF(SUM(G${r}:${lastQtyColL}${r})>0,SUM(G${r}:${lastQtyColL}${r}),"")`, result: rowSum > 0 ? rowSum : '' };
         row.getCell(5).value = item.special || '';
         row.getCell(6).value = item.notes || '';
 
-        portionKeys.forEach((k, kIdx) => {
-          const v = item.counts[k] || 0;
+        qtyColumns.forEach((cDef, kIdx) => {
+          const v = item.counts[cDef.key] || 0;
           row.getCell(7 + kIdx).value = v > 0 ? v : null;
         });
 
@@ -432,7 +459,7 @@
               wrapText: c === 3 || c === 5 || c === 6 || isAutoCol
             },
             border: THIN_BORDER,
-            numFmt: isNum ? '#,##0' : undefined
+            numFmt: isNum ? INT_DASH_FMT : undefined
           });
         }
       });
@@ -443,14 +470,14 @@
       sRow.height = 24.6;
       ws1.mergeCells(`A${subRow}:B${subRow}`);
 
-      const subTotalMeals = portionKeys.reduce((acc, k) => acc + zoneCounts[k], 0);
-      const subSummary = formatPortionSummary(zoneCounts, portionKeys);
+      const subTotalMeals = qtyColumns.reduce((acc, c) => acc + zoneCounts[c.key], 0);
+      const subSummary = formatQtySummary(zoneCounts, qtyColumns);
       const subSpecialsStr = zoneSpecials.join('、');
       const subDetailsStr = zoneDetails.join('、');
       const subGroupsStr = zoneGroupCount > 0 ? `共 ${zoneGroupCount} 組` : '';
 
       sRow.getCell(1).value = subtotalLabel;
-      sRow.getCell(3).value = { formula: buildMidFormulaDynamic(subRow, portionKeys), result: subSummary };
+      sRow.getCell(3).value = { formula: buildMidFormulaDynamic(subRow, qtyColumns), result: subSummary };
       sRow.getCell(4).value = { formula: `SUM(D${startRow}:D${endRow})`, result: subTotalMeals };
       sRow.getCell(5).value = { formula: buildConcatFormula('E', rowNums), result: subSpecialsStr };
       sRow.getCell(6).value = {
@@ -458,11 +485,11 @@
         result: subGroupsStr
       };
 
-      portionKeys.forEach((k, idx) => {
+      qtyColumns.forEach((cDef, idx) => {
         const colL = colNumToLetter(7 + idx);
         sRow.getCell(7 + idx).value = {
           formula: `SUM(${colL}${startRow}:${colL}${endRow})`,
-          result: zoneCounts[k]
+          result: zoneCounts[cDef.key]
         };
       });
 
@@ -479,7 +506,7 @@
             wrapText: c === 3 || c === 5 || c === 6 || c === detailColIdx
           },
           border: SUBTOTAL_BORDER,
-          numFmt: isNum ? '#,##0' : undefined
+          numFmt: isNum ? INT_DASH_FMT : undefined
         });
       }
 
@@ -496,13 +523,13 @@
     ws1.mergeCells(`A${totRow}:B${totRow}`);
 
     const grandCounts = {};
-    portionKeys.forEach((k) => { grandCounts[k] = z1.counts[k] + z2.counts[k] + z3.counts[k]; });
+    qtyColumns.forEach((c) => { grandCounts[c.key] = z1.counts[c.key] + z2.counts[c.key] + z3.counts[c.key]; });
     const grandTotalMeals = z1.totalMeals + z2.totalMeals + z3.totalMeals;
     const grandGroups = z1.groupCount + z2.groupCount + z3.groupCount;
     const grandSpecials = [z1.specialsStr, z2.specialsStr, z3.specialsStr].filter(Boolean).join('、');
 
     gRow.getCell(1).value = `全場${mealType}總計`;
-    gRow.getCell(3).value = { formula: buildMidFormulaDynamic(totRow, portionKeys), result: formatPortionSummary(grandCounts, portionKeys) };
+    gRow.getCell(3).value = { formula: buildMidFormulaDynamic(totRow, qtyColumns), result: formatQtySummary(grandCounts, qtyColumns) };
     gRow.getCell(4).value = { formula: `D${z1.subRow}+D${z2.subRow}+D${z3.subRow}`, result: grandTotalMeals };
     gRow.getCell(5).value = {
       formula: `IFERROR(MID(IF(E${z1.subRow}<>"","、"&E${z1.subRow},"")&IF(E${z2.subRow}<>"","、"&E${z2.subRow},"")&IF(E${z3.subRow}<>"","、"&E${z3.subRow},""),2,1000),"")`,
@@ -513,11 +540,11 @@
       result: `全場共 ${grandGroups} 組`
     };
 
-    portionKeys.forEach((k, idx) => {
+    qtyColumns.forEach((cDef, idx) => {
       const colL = colNumToLetter(7 + idx);
       gRow.getCell(7 + idx).value = {
         formula: `${colL}${z1.subRow}+${colL}${z2.subRow}+${colL}${z3.subRow}`,
-        result: grandCounts[k]
+        result: grandCounts[cDef.key]
       };
     });
     gRow.getCell(detailColIdx).value = '';
@@ -529,7 +556,7 @@
         fill: c <= lastQtyColIdx ? 'FFFCE4D6' : 'FFFFFFFF',
         alignment: { vertical: 'middle', horizontal: c === 1 || isNum ? 'center' : 'left', wrapText: c === 3 || c === 5 || c === 6 },
         border: c <= lastQtyColIdx ? TOTAL_BORDER : undefined,
-        numFmt: isNum ? '#,##0' : undefined
+        numFmt: isNum ? INT_DASH_FMT : undefined
       });
     }
 
@@ -555,7 +582,9 @@
     ws2.columns = [
       { width: 13 },
       { width: 8 },
-      ...portionKeys.map(() => ({ width: 7 })),
+      ...qtyColumns.map((colDef) => ({
+        width: colDef.isSpecialMeal ? Math.max(8.5, colDef.label.length * 2 + 2) : 7
+      })),
       { width: 10 },
       { width: 68 }
     ];
@@ -569,10 +598,7 @@
     ws2.mergeCells(`A2:${s2DetailColL}2`);
     ws2.mergeCells(`A3:${s2DetailColL}3`);
 
-    ws2.getCell('A1').value = {
-      formula: `TEXT('1_依送餐地點分類'!F1,"mm/dd")&" ("&MID("日一二三四五六",WEEKDAY('1_依送餐地點分類'!F1,1),1)&") 大寮各送餐地點餐量分配與分裝明細表"`,
-      result: `${mmdd} (${wk}) 大寮各送餐地點餐量分配與分裝明細表`
-    };
+    ws2.getCell('A1').value = `${mmdd}(${wk}) 大寮各送餐地點餐量分配與分裝明細表`;
     styleCell(ws2.getCell('A1'), {
       font: { bold: true, size: 14, color: { argb: 'FF1F4E78' } },
       alignment: { vertical: 'middle', horizontal: 'left' }
@@ -595,7 +621,7 @@
       });
     }
 
-    const headers2 = ['送餐地點', '組數', ...portionKeys.map((k) => `${k}B`), '總份數', '各組份數與打包明細（自動串接）'];
+    const headers2 = ['送餐地點', '組數', ...qtyColumns.map((c) => c.label), '總份數', '各組份數與打包明細（自動串接）'];
     headers2.forEach((h, idx) => {
       styleCell(ws2.getRow(4).getCell(idx + 1), {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
@@ -625,19 +651,19 @@
       row.height = 27.6;
       const fillColor = idx % 2 === 0 ? 'FFFFFFFF' : 'FFF9FAFC';
 
-      const stCounts = makeEmptyCounts(portionKeys);
+      const stCounts = makeEmptyCounts(qtyColumns);
       let stGroups = 0;
       const stDetails = [];
       st.rows.forEach((item) => {
-        const s = portionKeys.reduce((a, k) => a + (item.counts[k] || 0), 0);
+        const s = qtyColumns.reduce((a, c) => a + (item.counts[c.key] || 0), 0);
         if (s > 0) {
           stGroups += 1;
-          portionKeys.forEach((k) => { stCounts[k] += item.counts[k] || 0; });
-          const dStr = computeRowDetailText(item, portionKeys);
+          qtyColumns.forEach((c) => { stCounts[c.key] += item.counts[c.key] || 0; });
+          const dStr = computeRowDetailText(item, qtyColumns);
           if (dStr) stDetails.push(dStr);
         }
       });
-      const stTotal = portionKeys.reduce((a, k) => a + stCounts[k], 0);
+      const stTotal = qtyColumns.reduce((a, c) => a + stCounts[c.key], 0);
       const stDetailResult = stGroups > 0 ? `共 ${stGroups} 組：${stDetails.join('、')}` : '';
 
       const s1RowList = stationRowMap.get(st.name) || [];
@@ -657,11 +683,11 @@
         result: stGroups
       };
 
-      portionKeys.forEach((k, kIdx) => {
+      qtyColumns.forEach((cDef, kIdx) => {
         const qCol = colNumToLetter(7 + kIdx);
         row.getCell(3 + kIdx).value = {
           formula: `SUMIFS('${s1Name}'!$${qCol}$${st.rangeStart}:$${qCol}$${st.rangeEnd},'${s1Name}'!$A$${st.rangeStart}:$A$${st.rangeEnd},A${rowNum})`,
-          result: stCounts[k]
+          result: stCounts[cDef.key]
         };
       });
 
@@ -675,7 +701,7 @@
           fill: fillColor,
           alignment: { vertical: 'middle', horizontal: c === s2DetailColIdx ? 'left' : 'center', wrapText: c === s2DetailColIdx },
           border: THIN_BORDER,
-          numFmt: isNum ? '#,##0' : undefined
+          numFmt: isNum ? INT_DASH_FMT : undefined
         });
       }
     });
@@ -688,9 +714,9 @@
     t2.getCell(1).value = '全場總計';
     t2.getCell(2).value = { formula: `SUM(B5:B${lastStationRow})`, result: grandGroups };
 
-    portionKeys.forEach((k, idx) => {
+    qtyColumns.forEach((cDef, idx) => {
       const colL = colNumToLetter(3 + idx);
-      t2.getCell(3 + idx).value = { formula: `SUM(${colL}5:${colL}${lastStationRow})`, result: grandCounts[k] };
+      t2.getCell(3 + idx).value = { formula: `SUM(${colL}5:${colL}${lastStationRow})`, result: grandCounts[cDef.key] };
     });
 
     t2.getCell(s2TotalColIdx).value = { formula: `SUM(${s2TotalColL}5:${s2TotalColL}${lastStationRow})`, result: grandTotalMeals };
@@ -705,7 +731,7 @@
         fill: 'FFFCE4D6',
         alignment: { vertical: 'middle', horizontal: c === s2DetailColIdx ? 'left' : 'center', wrapText: c === s2DetailColIdx },
         border: TOTAL_BORDER,
-        numFmt: c === 2 ? '#,##0" 組"' : c >= 3 && c <= s2TotalColIdx ? '#,##0' : undefined
+        numFmt: c === 2 ? GROUP_DASH_FMT : c >= 3 && c <= s2TotalColIdx ? INT_DASH_FMT : undefined
       });
     }
 
@@ -877,6 +903,7 @@
     wb.calcProperties.fullCalcOnLoad = true;
 
     const { y, m, d } = parseDateParts(dateStr);
+    const mmdd = `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}`;
     const wk = weekdayZh(y, m, d);
 
     const { colsList, rows: expanded } = expandTeaRowsForExcel(teaRecords, drinkColumns);
@@ -894,7 +921,7 @@
     const noteColIdx = lastDrinkColIdx + 5;
     const noteColL = colNumToLetter(noteColIdx);
 
-    const ws = wb.addWorksheet('飲料與點心訂購登記表', { views: [{ showGridLines: true }] });
+    const ws = wb.addWorksheet('茶水點心登記表', { views: [{ showGridLines: true }] });
     ws.columns = [
       { width: 7 },    // A 編號
       { width: 11 },   // B 姓名
@@ -908,40 +935,15 @@
     ];
 
     ws.getRow(1).height = 30;
-    ws.getRow(2).height = 22.05;
-    ws.getRow(3).height = 28.05;
-    ws.getRow(4).height = 34.05;
+    ws.getRow(2).height = 34.05;
 
     ws.mergeCells(`A1:${noteColL}1`);
-    ws.mergeCells('A2:E2');
-    ws.mergeCells(`F2:${lastDrinkColL}2`);
-    ws.mergeCells(`${tempColL}2:${noteColL}2`);
-    ws.mergeCells(`A3:${noteColL}3`);
 
-    ws.getCell('A1').value = '🥤 飲料與點心訂購登記表';
+    ws.getCell('A1').value = `${mmdd} (${wk}) 茶水點心訂購登記表`;
     styleCell(ws.getCell('A1'), {
       font: { bold: true, size: 15, color: { argb: 'FFFFFFFF' } },
       fill: 'FF2F5597',
       alignment: { vertical: 'middle', horizontal: 'center' }
-    });
-
-    ws.getCell('A2').value = '活動 / 主辦單位：南海寺每日護淨回報';
-    ws.getCell('F2').value = `訂購日期：${y} 年 ${String(m).padStart(2, '0')} 月 ${String(d).padStart(2, '0')} 日 (${wk})`;
-    ws.getCell(`${tempColL}2`).value = '預計送達時間：____ : ____';
-    ['A2', 'F2', `${tempColL}2`].forEach((addr) => {
-      styleCell(ws.getCell(addr), {
-        font: { bold: true, size: 10, color: { argb: 'FF1F4E78' } },
-        alignment: { vertical: 'middle', horizontal: 'left' }
-      });
-    });
-
-    ws.getCell('A3').value =
-      '💡 填寫說明：飲料欄位同步後台「清單」設定，請填入「數量（單位 B）」並於「溫度」欄選擇【冰 / 常溫 / 熱】；若有需要點心請於「點心」欄填入數量（單位：份），最後選擇「領取時間」【早齋後 / 午齋後】。';
-    styleCell(ws.getCell('A3'), {
-      font: { size: 9.5, color: { argb: 'FF595959' } },
-      fill: 'FFF2F2F2',
-      alignment: { vertical: 'middle', horizontal: 'left', wrapText: true },
-      border: THIN_BORDER
     });
 
     const headers = [
@@ -957,7 +959,7 @@
     ];
     headers.forEach((h, idx) => {
       const colIdx = idx + 1;
-      const cell = ws.getRow(4).getCell(colIdx);
+      const cell = ws.getRow(2).getCell(colIdx);
       cell.value = h;
       styleCell(cell, {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
@@ -968,7 +970,7 @@
     });
 
     const minDataRows = Math.max(15, expanded.length);
-    const dataStart = 5;
+    const dataStart = 3;
     const dataEnd = dataStart + minDataRows - 1;
 
     for (let i = 0; i < minDataRows; i++) {
@@ -977,6 +979,9 @@
       row.height = 22.95;
       const item = expanded[i] || null;
       const fill = i % 2 === 0 ? 'FFFFFFFF' : 'FFF9FBFC';
+      if (!item) {
+        row.hidden = true;
+      }
 
       row.getCell(1).value = i + 1;
       row.getCell(2).value = item ? item.applicant : '';
@@ -999,13 +1004,14 @@
       row.getCell(noteColIdx).value = item ? item.notes : '';
 
       for (let c = 1; c <= noteColIdx; c++) {
-        const isNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx || c === snackColIdx;
+        const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
+        const isSnackNum = c === snackColIdx;
         styleCell(row.getCell(c), {
           font: { size: 10, bold: c === qtyColIdx || c === snackColIdx, color: { argb: c === snackColIdx ? 'FFC55A11' : 'FF000000' } },
           fill: c === snackColIdx ? 'FFFFF8F3' : fill,
           alignment: { vertical: 'middle', horizontal: c === noteColIdx ? 'left' : 'center', wrapText: c === noteColIdx },
           border: THIN_BORDER,
-          numFmt: isNum ? '0.##' : undefined
+          numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
         });
       }
     }
@@ -1065,7 +1071,7 @@
         }
         ws.getRow(r).getCell(tempColIdx).value = td.temp;
         ws.getRow(r).getCell(qtyColIdx).value = { formula: `SUM(D${r}:${lastDrinkColL}${r})`, result: calc.sum };
-        ws.getRow(r).getCell(snackColIdx).value = '—';
+        ws.getRow(r).getCell(snackColIdx).value = '-';
         ws.getRow(r).getCell(pickupColIdx).value = pickupLabel;
         ws.getRow(r).getCell(noteColIdx).value = '';
 
@@ -1075,7 +1081,7 @@
             fill: td.fill,
             alignment: { vertical: 'middle', horizontal: 'center' },
             border: THIN_BORDER,
-            numFmt: (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx ? '0.##' : undefined
+            numFmt: (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx ? DEC_DASH_FMT : undefined
           });
         }
       });
@@ -1099,15 +1105,17 @@
         result: snackSum
       };
       ws.getRow(subRow).getCell(pickupColIdx).value = pickupLabel;
-      ws.getRow(subRow).getCell(noteColIdx).value = `${pickupLabel}飲料(B)與點心(份)`;
+      ws.getRow(subRow).getCell(noteColIdx).value = '';
 
       for (let c = 1; c <= noteColIdx; c++) {
+        const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
+        const isSnackNum = c === snackColIdx;
         styleCell(ws.getRow(subRow).getCell(c), {
           font: { bold: true, size: 10, color: { argb: c === snackColIdx ? 'FFC55A11' : 'FF1F4E78' } },
           fill: 'FFD9E1F2',
           alignment: { vertical: 'middle', horizontal: 'center' },
           border: SUBTOTAL_BORDER,
-          numFmt: (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx || c === snackColIdx ? '0.##' : undefined
+          numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
         });
       }
 
@@ -1133,15 +1141,17 @@
     ws.getRow(totalRow).getCell(qtyColIdx).value = { formula: `SUM(D${totalRow}:${lastDrinkColL}${totalRow})`, result: grandDrinkSum };
     ws.getRow(totalRow).getCell(snackColIdx).value = { formula: `${snackColL}${sMorning.subRow}+${snackColL}${sNoon.subRow}`, result: grandSnackSum };
     ws.getRow(totalRow).getCell(pickupColIdx).value = '全天合計';
-    ws.getRow(totalRow).getCell(noteColIdx).value = '全天飲料(B)與點心(份)核對';
+    ws.getRow(totalRow).getCell(noteColIdx).value = '';
 
     for (let c = 1; c <= noteColIdx; c++) {
+      const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
+      const isSnackNum = c === snackColIdx;
       styleCell(ws.getRow(totalRow).getCell(c), {
         font: { bold: true, size: 11, color: { argb: 'FF800000' } },
         fill: 'FFFCE4D6',
         alignment: { vertical: 'middle', horizontal: 'center' },
         border: TOTAL_BORDER,
-        numFmt: (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx || c === snackColIdx ? '0.##' : undefined
+        numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
       });
     }
 
@@ -1317,8 +1327,10 @@
         const count = names.length > 0 ? names.length : Number(rec.mealCount || 0);
         const finalNames = names.length > 0 ? names : Array.from({ length: count }, (_, i) => `${gName}${i + 1}`);
 
+        const hasSpecialMeal = Boolean(getSpecialMealName(rec));
         const normPortion = normalizePortionKey(rec.portion);
         const isSpecial =
+          hasSpecialMeal ||
           normPortion !== '1' ||
           Boolean(String(rec.needs || '').trim()) ||
           Boolean(String(rec.utensils || '').trim());
@@ -1421,7 +1433,7 @@
             fill: c === 1 || c === 16 ? 'FFF5F7FA' : 'FFFFFFFF',
             alignment: { vertical: 'middle', horizontal: 'center' },
             border: DARK_BORDER,
-            numFmt: c >= 2 && c <= 16 ? '#,##0' : undefined
+            numFmt: c >= 2 && c <= 16 ? INT_DASH_FMT : undefined
           });
         }
 
@@ -1535,7 +1547,7 @@
     const wb = buildTeaWorkbook({ dateStr, teaRecords, drinkColumns });
     const { m, d } = parseDateParts(dateStr);
     const mmdd = `${String(m).padStart(2, '0')}${String(d).padStart(2, '0')}`;
-    const filename = `${mmdd}飲料與點心訂購登記表.xlsx`;
+    const filename = `${mmdd}茶水點心登記表.xlsx`;
     triggerDownload(await wb.xlsx.writeBuffer(), filename);
     return filename;
   }
@@ -1556,6 +1568,8 @@
     downloadDailyMealExcel,
     downloadTeaSnackExcel,
     downloadPickupRosterExcel,
+    collectQtyColumns,
+    formatQtySummary,
     aggregateRecords,
     expandTeaRowsForExcel,
     consolidateGroupRosterEntries

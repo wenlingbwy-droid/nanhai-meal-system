@@ -32,6 +32,7 @@ const REPORT_HEADERS = [
   '用餐姓名',
   '身份',
   '餐別',
+  '特殊餐',
   '餐量',
   '用餐需求',
   '送餐地點',
@@ -63,6 +64,7 @@ const DEFAULT_LISTS = {
   申請人: [],
   身份: ['義工', '法師', '貴賓', '常住', '護淨'],
   餐別: ['早齋', '午齋', '藥石'],
+  特殊餐: ['一般', '貴賓', '麵食', '包饅+水果'],
   餐量: ['0.5', '0.7', '1', '1.5', '2'],
   用餐需求: ['X湯', 'X水果', 'X副食', 'X奶製品', '貴賓', '外帶', '自備餐盒'],
   送餐地點: ['自取', '義工教室', '巡查亭', '客1', '客2', '簡報1', '簡報2', '陽光廚房', '行3', '守衛亭'],
@@ -75,6 +77,7 @@ const LIST_HEADER_ALIASES = {
   申請人: ['申請人', '填報人', '護淨', '聯絡人'],
   身份: ['身份', '身分'],
   餐別: ['餐別', '用餐別', '餐次'],
+  特殊餐: ['特殊餐', '特殊餐點', '特餐'],
   餐量: ['餐量', '餐量B', '飯量', '餐盒規格'],
   用餐需求: ['用餐需求', '特殊需求', '特殊餐需求'],
   送餐地點: ['送餐地點', '取餐地點', '配送地點'],
@@ -316,6 +319,7 @@ function readReports_(ss) {
     mealCount: idxOf(['用餐人數']),
     identity: idxOf(['身份', '身分']),
     mealType: idxOf(['餐別', '用餐別']),
+    specialMeal: idxOf(['特殊餐', '特殊餐點', '特餐']),
     portion: idxOf(['餐量', '餐量B']),
     needs: idxOf(['用餐需求']),
     location: idxOf(['送餐地點']),
@@ -350,6 +354,8 @@ function readReports_(ss) {
     const parsedMealCount = rawMealCount !== '' && !isNaN(Number(rawMealCount)) ? Number(rawMealCount) : countNames_(mealNames);
     const parsedNoMealCount = rawNoMealCount !== '' && !isNaN(Number(rawNoMealCount)) ? Number(rawNoMealCount) : countNames_(noMealNames);
     const rawMealType = String(getVal(col.mealType) || '').trim();
+    const rawSpecialMeal = String(getVal(col.specialMeal) || '').trim();
+    const resolvedSpecialMeal = parsedMealCount > 0 ? (rawSpecialMeal || '一般') : '';
     const rawPortion = String(getVal(col.portion) || '').trim();
 
     records.push({
@@ -364,7 +370,8 @@ function readReports_(ss) {
       mealCount: parsedMealCount,
       identity: String(getVal(col.identity) || '').trim(),
       mealType: rawMealType || (parsedMealCount > 0 ? '午齋' : '不用餐'),
-      portion: rawPortion || (parsedMealCount > 0 ? '1' : ''),
+      specialMeal: resolvedSpecialMeal,
+      portion: parsedMealCount > 0 && resolvedSpecialMeal === '一般' ? (rawPortion || '1') : rawPortion,
       needs: String(getVal(col.needs) || '').trim(),
       location: String(getVal(col.location) || '').trim(),
       drink: String(getVal(col.drink) || '').trim(),
@@ -742,7 +749,10 @@ function doPost(e) {
 
       const mealCountNum = Number(rec.mealCount || 0);
       const safeMealType = String(rec.mealType || (mealCountNum === 0 ? '不用餐' : '')).trim();
-      const safePortion = mealCountNum === 0 ? '' : String(rec.portion || '1').trim().replace(/[Bb]$/, '');
+      const safeSpecialMeal = mealCountNum === 0 ? '' : (String(rec.specialMeal || '一般').trim() || '一般');
+      const safePortion = mealCountNum === 0 || safeSpecialMeal !== '一般'
+        ? ''
+        : String(rec.portion || '1').trim().replace(/[Bb]$/, '');
 
       if (targetRow === -1 && !payload.forceNew) {
         const byKey = existingRecords.find(function (x) {
@@ -772,6 +782,9 @@ function doPost(e) {
         '身分': String(rec.identity || '').trim(),
         '餐別': safeMealType,
         '用餐別': safeMealType,
+        '特殊餐': safeSpecialMeal,
+        '特殊餐點': safeSpecialMeal,
+        '特餐': safeSpecialMeal,
         '餐量': safePortion,
         '餐量B': safePortion,
         '用餐需求': String(rec.needs || '').trim(),
@@ -907,7 +920,7 @@ function setupTemplateSheets() {
 
   if (!ss.getSheetByName(SHEET_NAMES.LISTS)) {
     const s = ss.insertSheet(SHEET_NAMES.LISTS);
-    const cols = ['申請人', '身份', '餐別', '餐量', '用餐需求', '送餐地點', '飲料需求', '餐具需求'];
+    const cols = ['申請人', '身份', '餐別', '特殊餐', '餐量', '用餐需求', '送餐地點', '飲料需求', '餐具需求'];
     s.appendRow(cols);
     const maxLen = Math.max.apply(null, cols.map(function (c) { return DEFAULT_LISTS[c].length; }));
     for (let r = 0; r < maxLen; r++) {

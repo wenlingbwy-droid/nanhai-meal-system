@@ -32,6 +32,9 @@
     lastLookupKey: '', // 記錄最近一次查詢的「申請人||組別||日期」避免重複查詢覆蓋編輯中名單
 
     selectedMealType: '午齋',
+    selectedSpecialMeal: '一般',
+    specialMealOtherOpen: false,
+    customSpecialMeals: [],
     selectedPortion: '1',
     selectedLocation: '義工教室',
     selectedNeeds: new Set(),
@@ -188,6 +191,13 @@
     groupMealType: $('groupMealType'),
     duplicateMealBanner: $('duplicateMealBanner'),
     duplicateMealBannerText: $('duplicateMealBannerText'),
+    specialMealFieldGroup: $('specialMealFieldGroup'),
+    groupSpecialMeal: $('groupSpecialMeal'),
+    specialMealOtherWrap: $('specialMealOtherWrap'),
+    inputSpecialMealOther: $('inputSpecialMealOther'),
+    btnAddSpecialMealOther: $('btnAddSpecialMealOther'),
+    specialMealInfoNote: $('specialMealInfoNote'),
+    portionFieldGroup: $('portionFieldGroup'),
     btnToggleMixedPortion: $('btnToggleMixedPortion'),
     singlePortionWrap: $('singlePortionWrap'),
     groupPortion: $('groupPortion'),
@@ -381,8 +391,7 @@
     lineReportTextarea: $('lineReportTextarea'),
     closeLineReportModalBtn: $('closeLineReportModalBtn'),
     cancelLineReportModalBtn: $('cancelLineReportModalBtn'),
-    btnCopyLineReport: $('btnCopyLineReport'),
-    btnShareLineReport: $('btnShareLineReport')
+    btnCopyLineReport: $('btnCopyLineReport')
   };
 
   // ==================== 工具函式 ====================
@@ -486,14 +495,16 @@
     const wk = cfg.getChineseWeekday(rec.date);
     els.recordDetailModalTitle.textContent = `📋 ${rec.date} (${wk}) ${rec.group} 回報明細（唯讀）`;
 
+    const isSpecial = hasMeal && Boolean(rec.specialMeal && rec.specialMeal !== '一般');
     const summaryItems = [
       ['日期', `${rec.date} (${wk})`],
       ['申請人', rec.applicant || '—'],
       ['組別', rec.group || '—'],
       ['身份', rec.identity || '—'],
       ['餐別', rec.mealType || (hasMeal ? '午齋' : '不用餐')],
+      ['特殊餐', hasMeal ? (rec.specialMeal || '一般') : '—'],
       ['送餐地點', hasMeal ? rec.location || '—' : '—'],
-      ['餐量 × 份數', hasMeal ? `${normalizePortionStr(rec.portion)} × ${rec.mealCount} 份` : '0 份（不用餐）'],
+      ['餐量 × 份數', hasMeal ? (isSpecial ? `${rec.specialMeal} × ${rec.mealCount} 份` : `${normalizePortionStr(rec.portion)} × ${rec.mealCount} 份`) : '0 份（不用餐）'],
       ['不用餐人數', `${rec.noMealCount || 0} 人`],
       ['用餐需求', rec.needs || '無'],
       ['餐具需求', rec.utensils || '無'],
@@ -572,6 +583,10 @@
           mealNames: state.currentStep === 5 ? parser.joinNames(state.confirmMealNames) : els.inputMealNames.value,
           noMealNames: state.currentStep === 5 ? parser.joinNames(state.confirmNoMealNames) : els.inputNoMealNames.value,
           selectedMealType: state.selectedMealType,
+          selectedSpecialMeal: state.selectedSpecialMeal,
+          specialMealOtherOpen: state.specialMealOtherOpen,
+          specialMealOther: els.inputSpecialMealOther.value,
+          customSpecialMeals: state.customSpecialMeals.slice(),
           selectedPortion: state.selectedPortion,
           portionOther: els.inputPortionOther.value,
           mixedPortionMode: state.mixedPortionMode,
@@ -645,6 +660,18 @@
         els.inputMealNames.value = r.mealNames || '';
         els.inputNoMealNames.value = r.noMealNames || '';
         state.selectedMealType = r.selectedMealType || '午齋';
+        if (Array.isArray(r.customSpecialMeals)) {
+          r.customSpecialMeals.forEach((m) => {
+            const clean = String(m || '').trim();
+            if (clean && clean !== '一般' && !state.customSpecialMeals.includes(clean)) {
+              state.customSpecialMeals.push(clean);
+            }
+          });
+          saveCustomSpecialMeals();
+        }
+        state.selectedSpecialMeal = r.selectedSpecialMeal || '一般';
+        state.specialMealOtherOpen = Boolean(r.specialMealOtherOpen);
+        els.inputSpecialMealOther.value = r.specialMealOther || '';
         state.selectedPortion = r.selectedPortion || '1';
         els.inputPortionOther.value = r.portionOther || '';
         state.mixedPortionMode = Boolean(r.mixedPortionMode);
@@ -843,6 +870,8 @@
       els.inputMealNames,
       els.inputNoMealNames,
       els.inputIdentity,
+      els.inputSpecialMealOther,
+      els.btnAddSpecialMealOther,
       els.btnToggleMixedPortion,
       els.inputPortionOther,
       els.btnMixedFillRemaining,
@@ -877,7 +906,7 @@
 
     document
       .querySelectorAll(
-        '#mealDetailsCard .choice-btn, #mixedPortionRows button, #mixedPortionRows input, #drinkDetailsCard .choice-btn, #utensilQuickChips .chip-mini, #step3SnackChips .chip-mini, #drinkQtyList button, #drinkQtyList input, .identity-row-wrap .combo-toggle'
+        '#mealDetailsCard .choice-btn, #mealDetailsCard .choice-custom-del, #mixedPortionRows button, #mixedPortionRows input, #drinkDetailsCard .choice-btn, #utensilQuickChips .chip-mini, #step3SnackChips .chip-mini, #drinkQtyList button, #drinkQtyList input, .identity-row-wrap .combo-toggle'
       )
       .forEach((el) => {
         el.disabled = state.isLocked;
@@ -1319,6 +1348,173 @@
     });
   }
 
+  // ==================== 特殊餐（單選，預設一般；可多次新增自訂特殊餐） ====================
+  function loadCustomSpecialMeals() {
+    try {
+      const raw = localStorage.getItem(cfg.STORAGE_KEYS.CUSTOM_SPECIAL_MEALS);
+      const arr = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr)) {
+        state.customSpecialMeals = arr
+          .map((s) => String(s || '').trim())
+          .filter((s, idx, a) => s && s !== '一般' && s !== '其他' && a.indexOf(s) === idx);
+      }
+    } catch (e) {
+      state.customSpecialMeals = [];
+    }
+  }
+
+  function saveCustomSpecialMeals() {
+    try {
+      localStorage.setItem(cfg.STORAGE_KEYS.CUSTOM_SPECIAL_MEALS, JSON.stringify(state.customSpecialMeals));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  function isSpecialMealSelected() {
+    return Boolean(state.selectedSpecialMeal && state.selectedSpecialMeal !== '一般');
+  }
+
+  function getSpecialMealChoices() {
+    const rawList = state.lists['特殊餐'] || cfg.DEFAULT_LISTS['特殊餐'] || ['一般'];
+    const stdList = ['一般'];
+    rawList.forEach((item) => {
+      const s = String(item || '').trim();
+      if (!s || s === '一般' || s === '其他' || s === '無') return;
+      if (!stdList.includes(s)) stdList.push(s);
+    });
+    const customList = state.customSpecialMeals.filter((s) => s && s !== '一般' && !stdList.includes(s));
+    return { stdList, customList };
+  }
+
+  function syncPortionVisibilityForSpecialMeal() {
+    const isSpec = isSpecialMealSelected();
+    if (els.portionFieldGroup) {
+      els.portionFieldGroup.classList.toggle('hidden', isSpec);
+    }
+    if (els.specialMealInfoNote) {
+      els.specialMealInfoNote.classList.toggle('hidden', !isSpec);
+      if (isSpec) {
+        const mealCnt = parser.parseNames(els.inputMealNames.value).length;
+        els.specialMealInfoNote.textContent = `✨ 已選擇特殊餐「${state.selectedSpecialMeal}」：本筆 ${mealCnt} 份將於配送明細表獨立列在「${state.selectedSpecialMeal}」欄，無需填寫一般餐量（0.5B～2B）。`;
+      }
+    }
+  }
+
+  function renderSpecialMealSection() {
+    const { stdList, customList } = getSpecialMealChoices();
+    els.groupSpecialMeal.innerHTML = '';
+
+    stdList.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `choice-btn ${opt === state.selectedSpecialMeal ? 'active' : ''}`;
+      btn.textContent = opt;
+      btn.disabled = state.isLocked;
+      btn.addEventListener('click', () => {
+        if (state.isLocked) return;
+        state.selectedSpecialMeal = opt;
+        state.specialMealOtherOpen = false;
+        if (opt !== '一般') resetMixedPortions();
+        renderSpecialMealSection();
+        renderMixedPortionSection();
+      });
+      els.groupSpecialMeal.appendChild(btn);
+    });
+
+    customList.forEach((opt) => {
+      const isActive = opt === state.selectedSpecialMeal;
+      const wrap = document.createElement('span');
+      wrap.className = `choice-btn-custom-wrap ${isActive ? 'is-active' : ''}`;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `choice-btn ${isActive ? 'active' : ''}`;
+      btn.textContent = opt;
+      btn.disabled = state.isLocked;
+      btn.addEventListener('click', () => {
+        if (state.isLocked) return;
+        state.selectedSpecialMeal = opt;
+        state.specialMealOtherOpen = false;
+        resetMixedPortions();
+        renderSpecialMealSection();
+        renderMixedPortionSection();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'choice-custom-del';
+      delBtn.title = `移除自訂特殊餐「${opt}」`;
+      delBtn.setAttribute('aria-label', `移除自訂特殊餐 ${opt}`);
+      delBtn.textContent = '×';
+      delBtn.disabled = state.isLocked;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.isLocked) return;
+        state.customSpecialMeals = state.customSpecialMeals.filter((x) => x !== opt);
+        saveCustomSpecialMeals();
+        if (state.selectedSpecialMeal === opt) {
+          state.selectedSpecialMeal = '一般';
+        }
+        renderSpecialMealSection();
+        renderMixedPortionSection();
+      });
+
+      wrap.append(btn, delBtn);
+      els.groupSpecialMeal.appendChild(wrap);
+    });
+
+    // 「＋ 其他」按鈕可重複點擊以新增多種自訂特殊餐
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = `choice-btn choice-btn-add ${state.specialMealOtherOpen ? 'active' : ''}`;
+    addBtn.textContent = '＋ 其他';
+    addBtn.disabled = state.isLocked;
+    addBtn.addEventListener('click', () => {
+      if (state.isLocked) return;
+      state.specialMealOtherOpen = !state.specialMealOtherOpen;
+      els.specialMealOtherWrap.classList.toggle('hidden', !state.specialMealOtherOpen);
+      addBtn.classList.toggle('active', state.specialMealOtherOpen);
+      if (state.specialMealOtherOpen) {
+        setTimeout(() => els.inputSpecialMealOther.focus(), 20);
+      }
+    });
+    els.groupSpecialMeal.appendChild(addBtn);
+
+    els.specialMealOtherWrap.classList.toggle('hidden', !state.specialMealOtherOpen);
+    syncPortionVisibilityForSpecialMeal();
+  }
+
+  function commitCustomSpecialMeal() {
+    if (state.isLocked) return false;
+    const val = els.inputSpecialMealOther.value.trim();
+    if (!val) {
+      els.inputSpecialMealOther.focus();
+      showToast('請先輸入特殊餐名稱再點「加入並選取」', 'warn');
+      return false;
+    }
+    if (val === '其他') {
+      els.inputSpecialMealOther.focus();
+      showToast('請輸入具體的特殊餐名稱（例如：貴賓、麵食、包饅+水果）', 'warn');
+      return false;
+    }
+
+    const { stdList } = getSpecialMealChoices();
+    if (val !== '一般' && !stdList.includes(val) && !state.customSpecialMeals.includes(val)) {
+      state.customSpecialMeals.push(val);
+      saveCustomSpecialMeals();
+    }
+    state.selectedSpecialMeal = val;
+    state.specialMealOtherOpen = false;
+    els.inputSpecialMealOther.value = '';
+    if (val !== '一般') resetMixedPortions();
+
+    renderSpecialMealSection();
+    renderMixedPortionSection();
+    showToast(`已新增並選取特殊餐「${val}」（可再點「＋ 其他」新增更多種）`, 'success');
+    return true;
+  }
+
   // ==================== Tab 1 表單選項渲染 ====================
   function syncOtherInputsVisibility() {
     els.portionOtherWrap.classList.toggle('hidden', state.selectedPortion !== '其他');
@@ -1655,6 +1851,9 @@
     state.lastLookupKey = '';
 
     state.selectedMealType = next.mealType;
+    state.selectedSpecialMeal = '一般';
+    state.specialMealOtherOpen = false;
+    els.inputSpecialMealOther.value = '';
     state.selectedPortion = '1';
     els.inputPortionOther.value = '';
     resetMixedPortions();
@@ -1712,6 +1911,8 @@
       }
       updateDuplicateMealBanner();
     });
+
+    renderSpecialMealSection();
 
     renderSingleButtonGroup(els.groupPortion, portionOpts, state.selectedPortion, state.isLocked, (val) => {
       state.selectedPortion = val;
@@ -1924,10 +2125,26 @@
     const hasMeal = Number(rec.mealCount || 0) > 0;
     state.selectedMealType = hasMeal && rec.mealType !== '不用餐' ? (rec.mealType || '') : '';
 
+    // 特殊餐載入（非清單內自訂名稱亦自動納入自訂選項供選取）
+    const recSpecial = String(rec.specialMeal || '').trim();
+    state.specialMealOtherOpen = false;
+    els.inputSpecialMealOther.value = '';
+    if (hasMeal && recSpecial && recSpecial !== '一般') {
+      const { stdList } = getSpecialMealChoices();
+      if (!stdList.includes(recSpecial) && !state.customSpecialMeals.includes(recSpecial)) {
+        state.customSpecialMeals.push(recSpecial);
+        saveCustomSpecialMeals();
+      }
+      state.selectedSpecialMeal = recSpecial;
+    } else {
+      state.selectedSpecialMeal = '一般';
+    }
+
     // 餐量正規化（純數字，非標準值歸入其他數字框）
     const stdPortions = getNormalizedPortionOptions().filter((x) => x !== '其他');
-    const normP = hasMeal ? normalizePortionStr(rec.portion || '1') : '1';
-    if (hasMeal && !stdPortions.includes(normP)) {
+    const isSpecRec = hasMeal && state.selectedSpecialMeal !== '一般';
+    const normP = hasMeal && !isSpecRec ? normalizePortionStr(rec.portion || '1') : '1';
+    if (hasMeal && !isSpecRec && !stdPortions.includes(normP)) {
       state.selectedPortion = '其他';
       els.inputPortionOther.value = normP;
     } else {
@@ -1996,6 +2213,9 @@
     els.inputNoMealNames.value = '';
     els.inputIdentity.value = '義工';
     state.selectedMealType = '午齋';
+    state.selectedSpecialMeal = '一般';
+    state.specialMealOtherOpen = false;
+    els.inputSpecialMealOther.value = '';
     state.selectedPortion = '1';
     els.inputPortionOther.value = '';
     resetMixedPortions();
@@ -2062,9 +2282,10 @@
       btn.type = 'button';
       const isActive = !state.forceNewBatch && rec.id === state.editingRecordId;
       btn.className = `record-pill ${isActive ? 'active' : ''}`;
+      const isSpecPill = Boolean(rec.specialMeal && rec.specialMeal !== '一般');
       const desc =
         Number(rec.mealCount || 0) > 0
-          ? `${rec.mealType} · ${normalizePortionStr(rec.portion)}×${rec.mealCount}人 · ${rec.location || '未選地點'}`
+          ? `${rec.mealType} · ${isSpecPill ? rec.specialMeal : normalizePortionStr(rec.portion)}×${rec.mealCount}人 · ${rec.location || '未選地點'}`
           : `不用餐 ${rec.noMealCount}人${rec.drink ? ` · 茶水:${rec.drink}` : ''}`;
       btn.textContent = `${desc} (${rec.updatedAt || ''})`;
       btn.addEventListener('click', () => applyRecordToForm(rec));
@@ -2104,6 +2325,7 @@
     if (step === 3) {
       const cnt = parser.parseNames(els.inputMealNames.value).length;
       els.step3MealCountHint.textContent = `本次用餐人數：${cnt} 人`;
+      renderSpecialMealSection();
       renderMixedPortionSection();
       updateDuplicateMealBanner();
     }
@@ -2174,39 +2396,46 @@
       return false;
     }
 
-    if (state.mixedPortionMode) {
-      const mealCount = parser.parseNames(els.inputMealNames.value).length;
-      const mixed = getMixedPortionEntries();
-      if (mixed.hasInvalidCustomSpec) {
-        els.mixedCustomPortionVal.focus();
-        showToast('您填寫了「其他餐量」人數，請先輸入大於 0 的餐量數字（例如 0.8 或 2.5）', 'warn');
-        return false;
-      }
-      if (mixed.entries.length === 0) {
-        showToast('已開啟「同餐混搭不同份量」，請分配各餐量人數（或點右上角切回單一餐量）', 'warn');
-        return false;
-      }
-      if (mixed.totalAllocated !== mealCount) {
-        const diff = mealCount - mixed.totalAllocated;
-        showToast(
-          diff > 0
-            ? `混搭餐量目前共 ${mixed.totalAllocated} 人，尚有 ${diff} 人未分配，請調整至與用餐人數（${mealCount} 人）一致`
-            : `混搭餐量目前共 ${mixed.totalAllocated} 人，超出用餐人數 ${Math.abs(diff)} 人，請調整至與用餐人數（${mealCount} 人）一致`,
-          'warn'
-        );
-        return false;
-      }
-    } else {
-      if (!state.selectedPortion) {
-        showToast('請選擇「餐量規格」', 'warn');
-        return false;
-      }
-      if (state.selectedPortion === '其他') {
-        const pNum = Number(els.inputPortionOther.value.trim());
-        if (!els.inputPortionOther.value.trim() || isNaN(pNum) || pNum <= 0) {
-          els.inputPortionOther.focus();
-          showToast('選擇「餐量：其他」時，請輸入大於 0 的數字（必填）', 'warn');
+    // 若使用者展開「其他特殊餐」並已輸入文字但忘了點加入，按「下一步」時貼心自動加入並選取
+    if (state.specialMealOtherOpen && els.inputSpecialMealOther.value.trim()) {
+      if (!commitCustomSpecialMeal()) return false;
+    }
+
+    if (!isSpecialMealSelected()) {
+      if (state.mixedPortionMode) {
+        const mealCount = parser.parseNames(els.inputMealNames.value).length;
+        const mixed = getMixedPortionEntries();
+        if (mixed.hasInvalidCustomSpec) {
+          els.mixedCustomPortionVal.focus();
+          showToast('您填寫了「其他餐量」人數，請先輸入大於 0 的餐量數字（例如 0.8 或 2.5）', 'warn');
           return false;
+        }
+        if (mixed.entries.length === 0) {
+          showToast('已開啟「同餐混搭不同份量」，請分配各餐量人數（或點右上角切回單一餐量）', 'warn');
+          return false;
+        }
+        if (mixed.totalAllocated !== mealCount) {
+          const diff = mealCount - mixed.totalAllocated;
+          showToast(
+            diff > 0
+              ? `混搭餐量目前共 ${mixed.totalAllocated} 人，尚有 ${diff} 人未分配，請調整至與用餐人數（${mealCount} 人）一致`
+              : `混搭餐量目前共 ${mixed.totalAllocated} 人，超出用餐人數 ${Math.abs(diff)} 人，請調整至與用餐人數（${mealCount} 人）一致`,
+            'warn'
+          );
+          return false;
+        }
+      } else {
+        if (!state.selectedPortion) {
+          showToast('請選擇「餐量規格」', 'warn');
+          return false;
+        }
+        if (state.selectedPortion === '其他') {
+          const pNum = Number(els.inputPortionOther.value.trim());
+          if (!els.inputPortionOther.value.trim() || isNaN(pNum) || pNum <= 0) {
+            els.inputPortionOther.focus();
+            showToast('選擇「餐量：其他」時，請輸入大於 0 的數字（必填）', 'warn');
+            return false;
+          }
         }
       }
     }
@@ -2266,7 +2495,7 @@
 
     // 防呆檢查：若開啟混搭餐量，步驟 5 增刪名單導致人數與混搭合計不符時立即阻擋
     let isMixedMismatch = false;
-    if (state.mixedPortionMode && state.confirmMealNames.length > 0) {
+    if (!isSpecialMealSelected() && state.mixedPortionMode && state.confirmMealNames.length > 0) {
       const mixed = getMixedPortionEntries();
       if (mixed.hasInvalidCustomSpec || mixed.totalAllocated !== state.confirmMealNames.length) {
         isMixedMismatch = true;
@@ -2368,10 +2597,13 @@
         : '新增回報紀錄';
 
     const hasMeal = state.confirmMealNames.length > 0;
+    const isSpecMeal = hasMeal && isSpecialMealSelected();
     const teaInfo = serializeTeaState(state.step3Tea, els.inputDrinkOther);
     let portionSummaryText = '—';
     if (hasMeal) {
-      if (state.mixedPortionMode) {
+      if (isSpecMeal) {
+        portionSummaryText = `${state.selectedSpecialMeal} × ${state.confirmMealNames.length} 份（獨立特殊餐欄）`;
+      } else if (state.mixedPortionMode) {
         const mixed = getMixedPortionEntries();
         if (mixed.entries.length > 1) {
           portionSummaryText = `${mixed.entries.map((e) => `${e.portion} × ${e.count}份`).join('、')}（自動拆 ${mixed.entries.length} 筆寫入，共用地點與備註）`;
@@ -2393,6 +2625,7 @@
       ['用餐人數', hasMeal ? `${state.confirmMealNames.length} 人` : '0 人（不用餐）'],
       ['不用餐人數', `${state.confirmNoMealNames.length} 人`],
       ['餐別', hasMeal ? state.selectedMealType || '（未選）' : '不用餐（略過）'],
+      ['特殊餐', hasMeal ? state.selectedSpecialMeal || '一般' : '—'],
       ['餐量規格', portionSummaryText],
       ['送餐地點', hasMeal ? resolveLocationValue() || '（未選）' : '—'],
       ['用餐需求', hasMeal ? resolveNeedsValue() || '無' : '—'],
@@ -2427,6 +2660,7 @@
     }
 
     const hasMeal = cleanMeal.length > 0;
+    const isSpecMeal = hasMeal && isSpecialMealSelected();
     let mixedEntries = [];
     if (hasMeal) {
       state.skipMealStep = false;
@@ -2435,7 +2669,7 @@
         goToStep(3);
         return showToast('您有新增用餐人員，請先補選「餐別」與「送餐地點」', 'warn');
       }
-      if (state.mixedPortionMode) {
+      if (!isSpecMeal && state.mixedPortionMode) {
         const mixed = getMixedPortionEntries();
         if (mixed.hasInvalidCustomSpec || mixed.entries.length === 0 || mixed.totalAllocated !== cleanMeal.length) {
           syncConfirmNamesBackToStep2();
@@ -2471,6 +2705,7 @@
       date: cfg.toSlashDate(els.inputDate.value),
       identity: resolveIdentityValue(),
       mealType: hasMeal ? state.selectedMealType : '不用餐',
+      specialMeal: hasMeal ? (state.selectedSpecialMeal || '一般') : '',
       needs: hasMeal ? resolveNeedsValue() : '',
       location: hasMeal ? resolveLocationValue() : '',
       utensils: hasMeal ? els.inputUtensils.value.trim() : '',
@@ -2498,7 +2733,7 @@
       mealType: commonBase.mealType
     };
 
-    const isMultiSplit = hasMeal && state.mixedPortionMode && mixedEntries.length > 1;
+    const isMultiSplit = hasMeal && !isSpecMeal && state.mixedPortionMode && mixedEntries.length > 1;
     const batches = [];
 
     if (isMultiSplit) {
@@ -2523,7 +2758,7 @@
         });
       });
     } else {
-      const singlePortion = hasMeal
+      const singlePortion = hasMeal && !isSpecMeal
         ? (state.mixedPortionMode && mixedEntries.length === 1 ? mixedEntries[0].portion : resolvePortionValue())
         : '';
       batches.push({
@@ -2576,7 +2811,9 @@
 
       const portionSummaryLine = isMultiSplit
         ? `混搭餐量（自動拆 ${batches.length} 筆寫入）：${mixedEntries.map((e) => `${e.portion}×${e.count}份`).join('、')}`
-        : `用餐：${cleanMeal.length} 人（${commonBase.mealType}${batches[0].record.portion ? ` · 餐量 ${batches[0].record.portion}` : ''}）　｜　不用餐：${cleanNoMeal.length} 人`;
+        : isSpecMeal
+          ? `用餐：${cleanMeal.length} 人（${commonBase.mealType} · 特殊餐：${commonBase.specialMeal}）　｜　不用餐：${cleanNoMeal.length} 人`
+          : `用餐：${cleanMeal.length} 人（${commonBase.mealType}${batches[0].record.portion ? ` · 餐量 ${batches[0].record.portion}` : ''}）　｜　不用餐：${cleanNoMeal.length} 人`;
 
       const metaLines = [
         `日期：${commonBase.date}　｜　組別：${commonBase.group}`,
@@ -3060,7 +3297,7 @@
     const kw = els.queryKeyword.value.trim().toLowerCase();
     const list = state.queryRecords.filter((r) => {
       if (!kw) return true;
-      const hay = `${r.applicant} ${r.group} ${r.location} ${r.mealNames} ${r.noMealNames} ${r.notes} ${r.utensils} ${r.needs} ${r.drink}`.toLowerCase();
+      const hay = `${r.applicant} ${r.group} ${r.location} ${r.specialMeal || ''} ${r.mealNames} ${r.noMealNames} ${r.notes} ${r.utensils} ${r.needs} ${r.drink}`.toLowerCase();
       return hay.includes(kw);
     });
 
@@ -3071,6 +3308,7 @@
     });
 
     const portionMap = {};
+    const specialMealMap = {};
     const locMap = {};
     let totalMeals = 0;
     let totalNoMeals = 0;
@@ -3083,8 +3321,13 @@
       totalNoMeals += nmc;
       if (mc > 0) {
         mealBatchCount += 1;
-        const pKey = normalizePortionStr(r.portion || '1');
-        portionMap[pKey] = (portionMap[pKey] || 0) + mc;
+        const sm = String(r.specialMeal || '').trim();
+        if (sm && sm !== '一般') {
+          specialMealMap[sm] = (specialMealMap[sm] || 0) + mc;
+        } else {
+          const pKey = normalizePortionStr(r.portion || '1');
+          portionMap[pKey] = (portionMap[pKey] || 0) + mc;
+        }
         const loc = r.location || '未選';
         locMap[loc] = (locMap[loc] || 0) + mc;
       }
@@ -3094,7 +3337,9 @@
     const pParts = Object.entries(portionMap)
       .sort((a, b) => Number(a[0]) - Number(b[0]))
       .map(([k, v]) => `${k}B×${v}`);
-    els.kpiPortionBreakdown.textContent = pParts.length ? pParts.join('、') : '尚無用餐紀錄';
+    const spParts = Object.entries(specialMealMap).map(([k, v]) => `${k}×${v}`);
+    const allBreakdownParts = [...pParts, ...spParts];
+    els.kpiPortionBreakdown.textContent = allBreakdownParts.length ? allBreakdownParts.join('、') : '尚無用餐紀錄';
 
     els.kpiTotalGroups.textContent = `${mealBatchCount} / ${list.length}`;
     const locParts = Object.entries(locMap).map(([k, v]) => `${k}:${v}`);
@@ -3127,6 +3372,13 @@
         .join(' / ');
       const locked = cfg.checkDateLocked(rec.date).locked;
 
+      const isSpecRec = rec.mealCount > 0 && Boolean(rec.specialMeal && rec.specialMeal !== '一般');
+      const portionCellHtml = rec.mealCount > 0
+        ? isSpecRec
+          ? `<span class="badge-portion badge-special">${escapeHtml(rec.specialMeal)} × ${rec.mealCount}</span>`
+          : `<span class="badge-portion">${escapeHtml(normalizePortionStr(rec.portion))} × ${rec.mealCount}</span>`
+        : '-';
+
       // 欄位順序：操作 | 日期 | 申請人 | 組別 | 餐別 | 送餐地點 | 餐量×份數 | 不用餐 | 特殊餐/餐具/茶水 | 備註 | 最後異動時間
       tr.innerHTML = `
         <td class="col-action-sticky"><button type="button" class="btn btn-sm btn-outline btn-jump-rec">${locked ? '檢視' : '編輯'}</button></td>
@@ -3135,7 +3387,7 @@
         <td><strong>${escapeHtml(rec.group)}</strong></td>
         <td>${escapeHtml(rec.mealType || (rec.mealCount > 0 ? '午齋' : '不用餐'))}</td>
         <td>${escapeHtml(rec.location || '-')}</td>
-        <td>${rec.mealCount > 0 ? `<span class="badge-portion">${escapeHtml(normalizePortionStr(rec.portion))} × ${rec.mealCount}</span>` : '-'}</td>
+        <td>${portionCellHtml}</td>
         <td>${rec.noMealCount > 0 ? `${rec.noMealCount} 人` : '-'}</td>
         <td>${escapeHtml(extras || '-')}</td>
         <td>${escapeHtml(rec.notes || '-')}</td>
@@ -3177,7 +3429,7 @@
     const kw = els.queryKeyword.value.trim().toLowerCase();
     const list = state.queryRecords.filter((r) => {
       if (!kw) return true;
-      const hay = `${r.applicant} ${r.group} ${r.location} ${r.mealNames} ${r.noMealNames} ${r.notes} ${r.utensils} ${r.needs} ${r.drink}`.toLowerCase();
+      const hay = `${r.applicant} ${r.group} ${r.location} ${r.specialMeal || ''} ${r.mealNames} ${r.noMealNames} ${r.notes} ${r.utensils} ${r.needs} ${r.drink}`.toLowerCase();
       return hay.includes(kw);
     });
     const teaList = state.queryTeaRecords.filter((t) => {
@@ -3208,6 +3460,7 @@
     lines.push('━━━━━━━━━━━━━━');
 
     const portionMap = {};
+    const specialMealMap = {};
     const locMap = {};
     let totalMeals = 0;
     let totalNoMeals = 0;
@@ -3220,16 +3473,24 @@
       totalNoMeals += nmc;
       if (mc > 0) {
         mealBatchCount += 1;
-        const pKey = normalizePortionStr(r.portion || '1');
-        portionMap[pKey] = (portionMap[pKey] || 0) + mc;
+        const sm = String(r.specialMeal || '').trim();
+        if (sm && sm !== '一般') {
+          specialMealMap[sm] = (specialMealMap[sm] || 0) + mc;
+        } else {
+          const pKey = normalizePortionStr(r.portion || '1');
+          portionMap[pKey] = (portionMap[pKey] || 0) + mc;
+        }
         const loc = r.location || '未選';
         locMap[loc] = (locMap[loc] || 0) + mc;
       }
     });
 
-    const pParts = Object.entries(portionMap)
-      .sort((a, b) => Number(a[0]) - Number(b[0]))
-      .map(([k, v]) => `${k}B×${v}`);
+    const pParts = [
+      ...Object.entries(portionMap)
+        .sort((a, b) => Number(a[0]) - Number(b[0]))
+        .map(([k, v]) => `${k}B×${v}`),
+      ...Object.entries(specialMealMap).map(([k, v]) => `${k}×${v}`)
+    ];
     const locParts = Object.entries(locMap).map(([k, v]) => `${k} ${v}`);
 
     const totalTeaB = Math.round(teaList.reduce((acc, t) => acc + Number(t.totalB || 0), 0) * 100) / 100;
@@ -3271,7 +3532,8 @@
           const mtTotal = mtRecs.reduce((s, r) => s + Number(r.mealCount || 0), 0);
           lines.push(`▸ ${mt}（${mtTotal} 份）`);
 
-          const agg = window.MealExcelExporter.aggregateRecords(mtRecs);
+          const qtyCols = window.MealExcelExporter.collectQtyColumns(mtRecs);
+          const agg = window.MealExcelExporter.aggregateRecords(mtRecs, qtyCols);
           const byLoc = new Map();
           agg.forEach((item) => {
             if (!byLoc.has(item.location)) byLoc.set(item.location, []);
@@ -3282,11 +3544,7 @@
             const locSum = items.reduce((s, it) => s + Object.values(it.counts).reduce((a, b) => a + b, 0), 0);
             lines.push(`📍 ${loc}（${locSum} 份）`);
             items.forEach((it) => {
-              const pStr = Object.entries(it.counts)
-                .filter(([, v]) => v > 0)
-                .sort((a, b) => Number(a[0]) - Number(b[0]))
-                .map(([k, v]) => `${k}B×${v}`)
-                .join('、');
+              const pStr = window.MealExcelExporter.formatQtySummary(it.counts, qtyCols);
               const extra = [it.special, it.notes].filter(Boolean).join('／');
               lines.push(`・${it.group}：${pStr}${extra ? `（${extra}）` : ''}`);
             });
@@ -3730,6 +3988,15 @@
       showToast('已取消續報並清空表單', 'info');
     });
 
+    // 特殊餐：自訂新增事件（支援多次新增多種）
+    els.btnAddSpecialMealOther.addEventListener('click', commitCustomSpecialMeal);
+    els.inputSpecialMealOther.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitCustomSpecialMeal();
+      }
+    });
+
     // 方案 B：混搭餐量控制事件
     els.btnToggleMixedPortion.addEventListener('click', toggleMixedPortionMode);
     els.btnMixedFillRemaining.addEventListener('click', () => {
@@ -4159,15 +4426,6 @@
       const ok = await copyTextToClipboard(els.lineReportTextarea.value);
       showToast(ok ? '已複製備餐回報文字，可直接貼到 LINE！' : '請長按文字框手動複製', ok ? 'success' : 'warn');
     });
-    els.btnShareLineReport.addEventListener('click', async () => {
-      const text = els.lineReportTextarea.value.trim();
-      if (!text) return showToast('目前沒有可傳送的文字內容', 'warn');
-      // 同步複製一份到剪貼簿當備援
-      await copyTextToClipboard(text);
-      const lineUrl = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
-      window.open(lineUrl, '_blank', 'noopener');
-      showToast('已開啟 LINE 傳送（同時已複製備份至剪貼簿）', 'success');
-    });
     els.btnQueryExportExcel.addEventListener('click', () => {
       openExportModal(els.queryDateFrom.value, els.queryMealType.value);
     });
@@ -4188,6 +4446,7 @@
 
   async function bootstrap() {
     if (els.appVersionText) els.appVersionText.textContent = cfg.APP_VERSION;
+    loadCustomSpecialMeals();
     checkAppVersionUpdate();
     bindEvents();
 

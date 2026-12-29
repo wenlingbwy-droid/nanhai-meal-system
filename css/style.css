@@ -2774,3 +2774,89 @@ input[type='date'].text-input {
     max-width: 100%;
   }
 }
+
+/* ==================== 特殊餐多筆自訂與提示樣式 ==================== */
+.special-other-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.special-other-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.special-other-row .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.choice-btn.choice-btn-add {
+  border-style: dashed;
+  border-color: var(--primary);
+  color: var(--primary);
+  background: #f5fbf8;
+}
+
+.choice-btn-custom-wrap {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.choice-btn-custom-wrap .choice-btn {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: none;
+}
+
+.choice-custom-del {
+  min-width: 32px;
+  border: 1.5px solid var(--border-strong);
+  border-left: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: #f8f6f1;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 8px;
+  font-family: inherit;
+}
+
+.choice-btn-custom-wrap.is-active .choice-custom-del {
+  background: #1a473f;
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.choice-custom-del:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.special-meal-info {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #eef7f3;
+  border: 1px solid #b9dfd0;
+  color: #1d574a;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.badge-portion.badge-special {
+  background: #fff3e0;
+  color: #9a4a00;
+  border: 1px solid #f0c98d;
+}
+
+@media (max-width: 600px) {
+  .special-other-row {
+    flex-direction: column;
+  }
+}

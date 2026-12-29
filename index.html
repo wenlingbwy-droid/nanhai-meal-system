@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261228.2" />
+  <link rel="stylesheet" href="css/style.css?v=20261229.1" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261228.2" defer></script>
-  <script src="js/parser.js?v=20261228.2" defer></script>
-  <script src="js/api.js?v=20261228.2" defer></script>
-  <script src="js/excel-export.js?v=20261228.2" defer></script>
-  <script src="js/app.js?v=20261228.2" defer></script>
+  <script src="js/config.js?v=20261229.1" defer></script>
+  <script src="js/parser.js?v=20261229.1" defer></script>
+  <script src="js/api.js?v=20261229.1" defer></script>
+  <script src="js/excel-export.js?v=20261229.1" defer></script>
+  <script src="js/app.js?v=20261229.1" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -325,8 +325,29 @@
               </div>
             </div>
 
+            <!-- 特殊餐 (單選 button，預設 一般；同步後台清單「特殊餐」，可多次點「其他」新增自訂特殊餐) -->
+            <div class="field-group" id="specialMealFieldGroup">
+              <label class="field-label required">特殊餐（單選，預設一般）</label>
+              <div class="field-sub portion-sub-hint">選「一般」時由下方指定餐量（0.5B～2B）；選特殊餐或點「＋ 其他」自訂時，配送表會獨立列出該特殊餐欄位與份數</div>
+              <div class="btn-group" id="groupSpecialMeal" role="radiogroup" aria-label="特殊餐"></div>
+              <div class="other-input-wrap hidden" id="specialMealOtherWrap">
+                <label class="other-label required" for="inputSpecialMealOther">新增其他特殊餐名稱（可重複新增多種）</label>
+                <div class="special-other-row">
+                  <input
+                    type="text"
+                    id="inputSpecialMealOther"
+                    class="text-input"
+                    placeholder="例如：貴賓、包饅+水果、素麵、粥品"
+                    autocomplete="off"
+                  />
+                  <button type="button" class="btn btn-primary" id="btnAddSpecialMealOther">＋ 加入並選取</button>
+                </div>
+              </div>
+              <div class="special-meal-info hidden" id="specialMealInfoNote"></div>
+            </div>
+
             <!-- 餐量 (純數字單選：0.5 / 0.7 / 1 / 1.5 / 2 / 其他，預設 1，並支援折疊式同餐混搭份量) -->
-            <div class="field-group">
+            <div class="field-group" id="portionFieldGroup">
               <div class="label-row">
                 <label class="field-label required">餐量規格（純數字，預設 1）</label>
                 <button type="button" class="btn-mixed-toggle" id="btnToggleMixedPortion">🔀 同餐有不同份量？</button>
@@ -1143,7 +1164,7 @@
               <ul class="manual-list">
                 <li>點擊橘色 <strong>「📥 匯出此日 Excel」</strong> 開啟報表中心，選妥日期與餐別後可個別下載或一鍵全部匯出：</li>
                 <li><strong>1. 餐點登記及配送明細表</strong>：含公式、自動合併同組混搭份量與備註。</li>
-                <li><strong>2. 飲料與點心訂購登記表</strong>：依早齋後／午齋後與冷、常溫、熱自動彙整。</li>
+                <li><strong>2. 茶水點心登記表</strong>：依早齋後／午齋後與冷、常溫、熱自動彙整。</li>
                 <li><strong>3. 取餐登記表（實名制簽到表）</strong>：依送餐地點分頁排版，可直接列印供現場打勾取餐。</li>
               </ul>
             </div>
@@ -1194,7 +1215,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.28.2</span>
+      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.29.1</span>
     </footer>
   </div>
 
@@ -1361,7 +1382,7 @@
 
           <div class="export-item-card">
             <div class="export-item-info">
-              <strong>2. 飲料與點心訂購登記表</strong>
+              <strong>2. 茶水點心登記表</strong>
               <span id="exportTeaPreview">統計讀取中...</span>
             </div>
             <button type="button" class="btn btn-sm btn-outline" id="btnExportTeaOnly">下載</button>
@@ -1391,13 +1412,12 @@
         <button type="button" class="modal-close" id="closeLineReportModalBtn" aria-label="關閉">✕</button>
       </div>
       <div class="modal-body">
-        <p class="modal-desc" id="lineReportModalDesc">已依目前查詢結果自動整理備餐與茶水點心文字，可直接複製或一鍵傳送至 LINE 給大寮法師（亦可先微調內容）。</p>
+        <p class="modal-desc" id="lineReportModalDesc">已依目前查詢結果自動整理備餐與茶水點心文字，點「複製文字」即可直接貼至 LINE 給大寮法師（亦可先微調內容）。</p>
         <textarea id="lineReportTextarea" class="textarea-input line-report-textarea" rows="13"></textarea>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" id="cancelLineReportModalBtn">關閉</button>
         <button type="button" class="btn btn-primary" id="btnCopyLineReport">📋 複製文字</button>
-        <button type="button" class="btn btn-line" id="btnShareLineReport">📲 傳送至 LINE</button>
       </div>
     </div>
   </div>
