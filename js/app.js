@@ -25,6 +25,7 @@
     isLocked: false,
     lockReason: '',
     lookupMatches: [],
+    lookupTeaMatches: [],
     editingRecordId: '',
     editingUpdatedAt: '',
     forceNewBatch: false,
@@ -2009,6 +2010,7 @@
   function handleBasicKeyChanged() {
     state.lastLookupKey = '';
     state.lookupMatches = [];
+    state.lookupTeaMatches = [];
     els.lookupBox.classList.add('hidden');
     updateDuplicateMealBanner();
 
@@ -2054,6 +2056,7 @@
 
     if (!applicant || !group || !dateVal) {
       state.lookupMatches = [];
+      state.lookupTeaMatches = [];
       state.editingRecordId = '';
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
@@ -2065,8 +2068,12 @@
     }
 
     try {
-      const res = await api.lookupRecords(applicant, group, dateVal);
+      const [res, teaRes] = await Promise.all([
+        api.lookupRecords(applicant, group, dateVal),
+        api.lookupTeaRecords(applicant, group, dateVal).catch(() => ({ records: [] }))
+      ]);
       state.lookupMatches = res.records || [];
+      state.lookupTeaMatches = (teaRes && teaRes.records) ? teaRes.records : [];
       state.lastLookupKey = buildCurrentLookupKey();
 
       if (preserveForm) {
@@ -2186,8 +2193,11 @@
 
     els.inputUtensils.value = rec.utensils || '';
     els.inputNotes.value = rec.notes || '';
-    // 茶水備註與用餐備註分開管理，不將用餐備註塞進茶水備註
-    els.inputTeaNotesStep4.value = '';
+    // 編輯既有紀錄時僅從「茶水申請」同步紀錄（SYNC_<id>）回填原茶水備註，絕不混入步驟 3 用餐備註
+    const syncedTea = rec.id
+      ? (state.lookupTeaMatches || []).find((t) => t.id === `SYNC_${rec.id}`)
+      : null;
+    els.inputTeaNotesStep4.value = syncedTea ? (syncedTea.notes || '') : '';
 
     renderAllOptionGroups();
     updateNamePreviews();
@@ -2201,6 +2211,7 @@
     if (clearGroupAlso) {
       els.inputGroup.value = '';
       state.lookupMatches = [];
+      state.lookupTeaMatches = [];
       state.editingRecordId = '';
       state.editingUpdatedAt = '';
       state.forceNewBatch = false;
@@ -3359,9 +3370,32 @@
       return;
     }
 
+    const parseUpdatedAtMs = (val) => {
+      const s = String(val || '').trim();
+      if (!s) return 0;
+      const m = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+      if (m) {
+        return Date.UTC(
+          Number(m[1]),
+          Number(m[2]) - 1,
+          Number(m[3]),
+          Number(m[4] || 0),
+          Number(m[5] || 0),
+          Number(m[6] || 0)
+        );
+      }
+      const parsed = Date.parse(s);
+      return isNaN(parsed) ? 0 : parsed;
+    };
+
     const sorted = list.slice().sort((a, b) => {
-      if (a.date !== b.date) return b.date.localeCompare(a.date);
-      return (a.location || '').localeCompare(b.location || '');
+      const ta = parseUpdatedAtMs(a.updatedAt);
+      const tb = parseUpdatedAtMs(b.updatedAt);
+      if (tb !== ta) return tb - ta;
+      const ua = String(a.updatedAt || '');
+      const ub = String(b.updatedAt || '');
+      if (ub !== ua) return ub.localeCompare(ua);
+      return String(b.date || '').localeCompare(String(a.date || ''));
     });
 
     els.queryTableBody.innerHTML = '';
@@ -4300,6 +4334,7 @@
       state.step3Tea.drinkMeta = {};
       state.step3Tea.snackCount = 0;
       els.inputDrinkOther.value = '';
+      els.inputTeaNotesStep4.value = '';
       renderStep3DrinkSection();
     });
     els.btnTeaClearDrinks.addEventListener('click', () => {
