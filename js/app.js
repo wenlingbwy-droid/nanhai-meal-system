@@ -4424,7 +4424,7 @@
     });
     els.btnCopyLineReport.addEventListener('click', async () => {
       const ok = await copyTextToClipboard(els.lineReportTextarea.value);
-      showToast(ok ? '已複製備餐回報文字，可直接貼到 LINE！' : '請長按文字框手動複製', ok ? 'success' : 'warn');
+      showToast(ok ? '已複製備餐統計文字，可直接貼上回報！' : '請長按文字框手動複製', ok ? 'success' : 'warn');
     });
     els.btnQueryExportExcel.addEventListener('click', () => {
       openExportModal(els.queryDateFrom.value, els.queryMealType.value);
