@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20261229.3" />
+  <link rel="stylesheet" href="css/style.css?v=20270101.1" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20261229.3" defer></script>
-  <script src="js/parser.js?v=20261229.3" defer></script>
-  <script src="js/api.js?v=20261229.3" defer></script>
-  <script src="js/excel-export.js?v=20261229.3" defer></script>
-  <script src="js/app.js?v=20261229.3" defer></script>
+  <script src="js/config.js?v=20270101.1" defer></script>
+  <script src="js/parser.js?v=20270101.1" defer></script>
+  <script src="js/api.js?v=20270101.1" defer></script>
+  <script src="js/excel-export.js?v=20270101.1" defer></script>
+  <script src="js/app.js?v=20270101.1" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -39,7 +39,7 @@
         </div>
 
         <div class="topbar-actions">
-          <div class="status-pill clock-pill" id="taipeiClockPill" title="系統以台灣標準時間 (UTC+8) 計算 07:00 鎖定規則">
+          <div class="status-pill clock-pill" id="taipeiClockPill" title="系統以台灣標準時間 (UTC+8) 計算 09:00 鎖定規則">
             <span class="dot"></span>
             <span id="taipeiClockText">台灣時間 --:--:--</span>
           </div>
@@ -219,13 +219,13 @@
               </div>
             </div>
 
-            <!-- 當日 07:00 鎖定提示橫幅 -->
+            <!-- 當日 09:00 鎖定提示橫幅 -->
             <div class="alert alert-locked hidden" id="lockBanner" role="alert">
               <div class="alert-icon">🔒</div>
               <div class="alert-body lock-banner-body">
                 <div>
                   <strong>該日期已鎖定（僅供檢視）</strong>
-                  <p id="lockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除，僅供檢視既有回報資料。</p>
+                  <p id="lockBannerText">當日早上 09:00 起系統鎖定新增、修改與刪除，僅供檢視既有回報資料。</p>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline" id="btnLockGoTomorrow">📝 切至明天新增資料</button>
               </div>
@@ -669,13 +669,13 @@
             </div>
           </div>
 
-          <!-- 茶水頁 07:00 鎖定提示 -->
+          <!-- 茶水頁 09:00 鎖定提示 -->
           <div class="alert alert-locked hidden" id="teaLockBanner" role="alert">
             <div class="alert-icon">🔒</div>
             <div class="alert-body lock-banner-body">
               <div>
                 <strong>該日期已鎖定（僅供檢視）</strong>
-                <p id="teaLockBannerText">當日早上 07:00 起系統鎖定新增、修改與刪除。</p>
+                <p id="teaLockBannerText">當日早上 09:00 起系統鎖定新增、修改與刪除。</p>
               </div>
               <button type="button" class="btn btn-sm btn-outline" id="btnTeaLockGoTomorrow">🍵 切至明天新增申請</button>
             </div>
@@ -935,7 +935,7 @@
                 <li><strong>首次使用</strong>：第一次開啟系統時，請輸入管理者提供的<strong>「系統連線代碼」</strong>，驗證完成後裝置會自動記憶，之後開啟不需再重複設定。</li>
                 <li>在手機畫面上，所有主要功能都收合在右上角 <strong>「☰」</strong> 按鈕內，避免頂部擁擠。</li>
                 <li>點開後可一鍵切換：<strong>入寺/用餐回報</strong>、<strong>茶水點心</strong>、<strong>餐點查詢與統計</strong> 與 <strong>系統手冊</strong>。</li>
-                <li>標題下方會即時顯示台灣時間與「今日 07:00 是否已鎖定」狀態。</li>
+                <li>標題下方會即時顯示台灣時間與「今日 09:00 是否已鎖定」狀態。</li>
               </ul>
             </div>
             <figure class="manual-shot-card">
@@ -1190,8 +1190,8 @@
           </div>
           <div class="manual-tips-grid">
             <div class="manual-tip-box">
-              <strong>⏰ 每日早上 07:00 截止鎖定</strong>
-              <p>過去日期及當日台灣時間早上 07:00 起鎖定新增、修改與刪除（僅供檢視）。若需預填隔天餐點，可直接點鎖定提示上的「切至明天新增資料」。</p>
+              <strong>⏰ 每日早上 09:00 截止鎖定</strong>
+              <p>過去日期及當日台灣時間早上 09:00 起鎖定新增、修改與刪除（僅供檢視）。若需預填隔天餐點，可直接點鎖定提示上的「切至明天新增資料」。</p>
             </div>
             <div class="manual-tip-box">
               <strong>🔁 重複餐別防呆把關</strong>
@@ -1217,7 +1217,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2026.12.29.3</span>
+      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2027.01.01.1</span>
     </footer>
   </div>
 

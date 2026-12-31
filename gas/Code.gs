@@ -15,7 +15,7 @@
 
 const FALLBACK_SPREADSHEET_ID = '';
 const TIMEZONE = 'Asia/Taipei';
-const LOCK_HOUR = 7; // 當日早上 07:00 鎖定異動
+const LOCK_HOUR = 9; // 當日早上 09:00 鎖定異動
 
 const SHEET_NAMES = {
   LISTS: '清單',
@@ -140,7 +140,7 @@ function checkDateLocked_(dateStr) {
     return { locked: true, reason: '過去日期已鎖定，僅供檢視' };
   }
   if (target === today && hour >= LOCK_HOUR) {
-    return { locked: true, reason: '當日已逾 07:00 截止時間，系統已鎖定新增、修改與刪除' };
+    return { locked: true, reason: '當日已逾 09:00 截止時間，系統已鎖定新增、修改與刪除' };
   }
   return { locked: false, reason: '' };
 }

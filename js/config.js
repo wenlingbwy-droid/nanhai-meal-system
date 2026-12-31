@@ -2,7 +2,7 @@
  * 南海寺用餐回報及統計系統 — 系統設定與時間鎖定規則
  */
 window.AppConfig = (function () {
-  const APP_VERSION = 'v2026.12.29.3';
+  const APP_VERSION = 'v2027.01.01.1';
 
   // 更新重整前草稿暫存有效時間（2 分鐘，還原後立即清除）
   const DRAFT_TTL_MS = 2 * 60 * 1000;
@@ -16,7 +16,7 @@ window.AppConfig = (function () {
     CUSTOM_SPECIAL_MEALS: 'nanhai_meal_custom_special_meals_v1'
   };
 
-  const LOCK_HOUR = 7; // 當日早上 07:00（台灣時間）鎖定異動
+  const LOCK_HOUR = 9; // 當日早上 09:00（台灣時間）鎖定異動
 
   // 標準餐量規格（純數字，移除包饅，新增 0.5 與 其他）
   const PORTION_COLUMNS = ['0.5', '0.7', '1', '1.5', '2'];
@@ -109,7 +109,7 @@ window.AppConfig = (function () {
   }
 
   /**
-   * 取得預設填報日期（今日 07:00 前為今日，07:00 後預設為明日方便預填）
+   * 取得預設填報日期（今日 09:00 前為今日，09:00 後預設為明日方便預填）
    */
   function getDefaultEditableDashDate() {
     const now = getTaipeiNowParts();
@@ -120,7 +120,7 @@ window.AppConfig = (function () {
   }
 
   /**
-   * 檢查指定日期是否鎖定（過去日期，或當日台灣時間 >= 07:00）
+   * 檢查指定日期是否鎖定（過去日期，或當日台灣時間 >= 09:00）
    */
   function checkDateLocked(dateStr) {
     const target = toSlashDate(dateStr);
@@ -135,7 +135,7 @@ window.AppConfig = (function () {
     if (target === now.dateSlash && now.hour >= LOCK_HOUR) {
       return {
         locked: true,
-        reason: `今日（${target}）已超過早上 07:00 截止時間，系統已鎖定當日新增、修改與刪除（僅供檢視）。`
+        reason: `今日（${target}）已超過早上 09:00 截止時間，系統已鎖定當日新增、修改與刪除（僅供檢視）。`
       };
     }
     return { locked: false, reason: '' };

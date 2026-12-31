@@ -844,7 +844,7 @@
   function updateTaipeiClock() {
     const now = cfg.getTaipeiNowParts();
     const lockedToday = now.hour >= cfg.LOCK_HOUR;
-    els.taipeiClockText.textContent = `台灣 ${now.hourStr}:${now.minuteStr}:${now.secondStr} (${lockedToday ? '今日07:00已鎖定' : '今日開放'})`;
+    els.taipeiClockText.textContent = `台灣 ${now.hourStr}:${now.minuteStr}:${now.secondStr} (${lockedToday ? '今日09:00已鎖定' : '今日開放'})`;
     els.taipeiClockPill.classList.toggle('locked-now', lockedToday);
 
     if (els.inputDate.value) {
