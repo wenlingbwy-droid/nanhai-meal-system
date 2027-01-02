@@ -53,6 +53,8 @@ const TEA_HEADERS = [
   '飲料項目明細',
   '溫度',
   '飲料總量(B)',
+  '飲料總量(桶)',
+  '飲料總量(瓶)',
   '點心(份)',
   '備註',
   '最後異動時間',
@@ -287,10 +289,39 @@ function ensureSheetHeaders_(ss, sheetName, requiredHeaders) {
 }
 
 function countNames_(raw) {
-  const str = String(raw || '').trim();
+  const str = String(raw || '').trim().replace(/[０-９]/g, function (ch) {
+    return String.fromCharCode(ch.charCodeAt(0) - 0xfee0);
+  });
   if (!str) return 0;
   const parts = str.split(/[、,，;；\n\r]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-  return parts.length;
+  let total = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    const m = p.match(/(?:[（(]?\s*(\d{1,3})\s*(?:人|位|名|份|個)\s*[)）]?|[×xX*]\s*(\d{1,3}))$/);
+    if (m) {
+      const n = Number(m[1] || m[2] || 1);
+      total += n > 0 ? Math.min(n, 200) : 1;
+    } else {
+      total += 1;
+    }
+  }
+  return total;
+}
+
+function sumDrinkUnitFromDetails_(rawDetails, targetUnit) {
+  const str = String(rawDetails || '').trim();
+  if (!str) return 0;
+  const parts = str.split(/[、,，;；]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  let sum = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const m = parts[i].match(/(\d+(?:\.\d+)?)\s*([Bb]|桶|瓶)$/);
+    if (!m) continue;
+    const u = m[2] === '桶' ? '桶' : m[2] === '瓶' ? '瓶' : 'B';
+    if (u === targetUnit) {
+      sum = Math.round((sum + Number(m[1] || 0)) * 100) / 100;
+    }
+  }
+  return sum;
 }
 
 function readReports_(ss) {
@@ -351,8 +382,12 @@ function readReports_(ss) {
       updatedAt = String(updatedRaw || '').trim();
     }
 
-    const parsedMealCount = rawMealCount !== '' && !isNaN(Number(rawMealCount)) ? Number(rawMealCount) : countNames_(mealNames);
-    const parsedNoMealCount = rawNoMealCount !== '' && !isNaN(Number(rawNoMealCount)) ? Number(rawNoMealCount) : countNames_(noMealNames);
+    const countedMeal = countNames_(mealNames);
+    const countedNoMeal = countNames_(noMealNames);
+    const rawMealNum = rawMealCount !== '' && !isNaN(Number(rawMealCount)) ? Number(rawMealCount) : 0;
+    const rawNoMealNum = rawNoMealCount !== '' && !isNaN(Number(rawNoMealCount)) ? Number(rawNoMealCount) : 0;
+    const parsedMealCount = rawMealNum > 0 ? Math.max(rawMealNum, countedMeal) : countedMeal;
+    const parsedNoMealCount = rawNoMealNum > 0 ? Math.max(rawNoMealNum, countedNoMeal) : countedNoMeal;
     const rawMealType = String(getVal(col.mealType) || '').trim();
     const rawSpecialMeal = String(getVal(col.specialMeal) || '').trim();
     const resolvedSpecialMeal = parsedMealCount > 0 ? (rawSpecialMeal || '一般') : '';
@@ -408,6 +443,8 @@ function readTeaRecords_(ss) {
     drinkDetails: idxOf(['飲料項目明細', '飲料需求', '茶水需求']),
     temperature: idxOf(['溫度']),
     totalB: idxOf(['飲料總量(B)', '飲料數量(B)']),
+    totalBucket: idxOf(['飲料總量(桶)', '桶數(桶)']),
+    totalBottle: idxOf(['飲料總量(瓶)', '瓶裝(瓶)']),
     snackCount: idxOf(['點心(份)', '點心']),
     notes: idxOf(['備註']),
     updatedAt: idxOf(['最後異動時間', '更新時間']),
@@ -431,6 +468,10 @@ function readTeaRecords_(ss) {
       updatedAt = String(updatedRaw || '').trim();
     }
 
+    const drinkDetailsStr = String(getVal(col.drinkDetails) || '').trim();
+    const rawTotalBucket = col.totalBucket !== -1 ? Number(getVal(col.totalBucket) || 0) : sumDrinkUnitFromDetails_(drinkDetailsStr, '桶');
+    const rawTotalBottle = col.totalBottle !== -1 ? Number(getVal(col.totalBottle) || 0) : sumDrinkUnitFromDetails_(drinkDetailsStr, '瓶');
+
     records.push({
       rowNumber: r + 1,
       id: String(getVal(col.id) || ('TEA_ROW_' + (r + 1))).trim(),
@@ -438,9 +479,11 @@ function readTeaRecords_(ss) {
       group: group,
       date: date,
       pickupTime: String(getVal(col.pickupTime) || '').trim(),
-      drinkDetails: String(getVal(col.drinkDetails) || '').trim(),
+      drinkDetails: drinkDetailsStr,
       temperature: String(getVal(col.temperature) || '').trim(),
       totalB: Number(getVal(col.totalB) || 0),
+      totalBucket: rawTotalBucket,
+      totalBottle: rawTotalBottle,
       snackCount: Number(getVal(col.snackCount) || 0),
       notes: String(getVal(col.notes) || '').trim(),
       updatedAt: updatedAt,
@@ -495,6 +538,8 @@ function upsertTeaRecord_(ss, teaRec, nowStr, forceNew) {
     '飲料需求': String(teaRec.drinkDetails || '').trim(),
     '溫度': String(teaRec.temperature || '').trim(),
     '飲料總量(B)': Number(teaRec.totalB || 0),
+    '飲料總量(桶)': Number(teaRec.totalBucket || 0),
+    '飲料總量(瓶)': Number(teaRec.totalBottle || 0),
     '點心(份)': Number(teaRec.snackCount || 0),
     '備註': String(teaRec.notes || '').trim(),
     '最後異動時間': nowStr,
@@ -833,6 +878,8 @@ function doPost(e) {
             drinkDetails: teaSync.drinkDetails || '',
             temperature: teaSync.temperature || '',
             totalB: Number(teaSync.totalB || 0),
+            totalBucket: Number(teaSync.totalBucket || 0),
+            totalBottle: Number(teaSync.totalBottle || 0),
             snackCount: Number(teaSync.snackCount || 0),
             notes: teaSync.notes || '',
             source: '用餐回報同步'

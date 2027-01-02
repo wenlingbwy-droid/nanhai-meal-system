@@ -6,7 +6,8 @@
   const parser = window.NameParser;
   const api = window.MealAPI;
 
-  const EXCLUSIVE_DRINKS = ['當日茶水', '無'];
+  const EXCLUSIVE_DRINKS = ['無'];
+  const UNIT_CHOICES = ['B', '桶', '瓶'];
   const TEMP_CHOICES = [
     { key: '冰', label: '冷(冰)', activeClass: 'active-cold' },
     { key: '常溫', label: '常溫', activeClass: 'active-room' },
@@ -479,6 +480,56 @@
     return '常溫';
   }
 
+  function defaultUnitForDrink(name) {
+    const s = String(name || '');
+    if (s.includes('瓶')) return '瓶';
+    return 'B';
+  }
+
+  function computeTeaUnitTotals(teaRecords) {
+    let totalB = 0;
+    let totalBucket = 0;
+    let totalBottle = 0;
+    let totalSnacks = 0;
+    (teaRecords || []).forEach((t) => {
+      totalSnacks += Number(t.snackCount || 0);
+      const hasExplicitOther = t.totalBucket != null || t.totalBottle != null;
+      if (hasExplicitOther) {
+        totalB = Math.round((totalB + Number(t.totalB || 0)) * 100) / 100;
+        totalBucket = Math.round((totalBucket + Number(t.totalBucket || 0)) * 100) / 100;
+        totalBottle = Math.round((totalBottle + Number(t.totalBottle || 0)) * 100) / 100;
+      } else {
+        // 向下相容舊版後台未回傳 totalBucket/totalBottle 時，直接由 drinkDetails 解析單位
+        const raw = String(t.drinkDetails || '').trim();
+        let parsedAny = false;
+        if (raw) {
+          raw.split(/[、,，;；]+/).map((s) => s.trim()).filter(Boolean).forEach((tok) => {
+            const m = tok.match(/(\d+(?:\.\d+)?)\s*([Bb]|桶|瓶)$/);
+            if (!m) return;
+            parsedAny = true;
+            const val = Number(m[1] || 0);
+            const u = m[2] === '桶' ? '桶' : m[2] === '瓶' ? '瓶' : 'B';
+            if (u === '桶') totalBucket = Math.round((totalBucket + val) * 100) / 100;
+            else if (u === '瓶') totalBottle = Math.round((totalBottle + val) * 100) / 100;
+            else totalB = Math.round((totalB + val) * 100) / 100;
+          });
+        }
+        if (!parsedAny) {
+          totalB = Math.round((totalB + Number(t.totalB || 0)) * 100) / 100;
+        }
+      }
+    });
+    return { totalB, totalBucket, totalBottle, totalSnacks };
+  }
+
+  function formatTeaTotalsText({ totalB, totalBucket, totalBottle }) {
+    const parts = [];
+    if (totalB > 0 || (totalBucket === 0 && totalBottle === 0)) parts.push(`${totalB} B`);
+    if (totalBucket > 0) parts.push(`${totalBucket} 桶`);
+    if (totalBottle > 0) parts.push(`${totalBottle} 瓶`);
+    return parts.join(' · ');
+  }
+
   function openMobileMenu() {
     els.mobileMenuDrawer.classList.remove('hidden');
     els.mobileMenuBtn.setAttribute('aria-expanded', 'true');
@@ -492,7 +543,9 @@
   }
 
   function openRecordDetailModal(rec) {
-    const hasMeal = Number(rec.mealCount || 0) > 0;
+    const effMealCount = parser.resolveEffectiveCount(rec.mealNames, rec.mealCount);
+    const effNoMealCount = parser.resolveEffectiveCount(rec.noMealNames, rec.noMealCount);
+    const hasMeal = effMealCount > 0;
     const wk = cfg.getChineseWeekday(rec.date);
     els.recordDetailModalTitle.textContent = `📋 ${rec.date} (${wk}) ${rec.group} 回報明細（唯讀）`;
 
@@ -505,8 +558,8 @@
       ['餐別', rec.mealType || (hasMeal ? '午齋' : '不用餐')],
       ['特殊餐', hasMeal ? (rec.specialMeal || '一般') : '—'],
       ['送餐地點', hasMeal ? rec.location || '—' : '—'],
-      ['餐量 × 份數', hasMeal ? (isSpecial ? `${rec.specialMeal} × ${rec.mealCount} 份` : `${normalizePortionStr(rec.portion)} × ${rec.mealCount} 份`) : '0 份（不用餐）'],
-      ['不用餐人數', `${rec.noMealCount || 0} 人`],
+      ['餐量 × 份數', hasMeal ? (isSpecial ? `${rec.specialMeal} × ${effMealCount} 份` : `${normalizePortionStr(rec.portion)} × ${effMealCount} 份`) : '0 份（不用餐）'],
+      ['不用餐人數', `${effNoMealCount} 人`],
       ['用餐需求', rec.needs || '無'],
       ['餐具需求', rec.utensils || '無'],
       ['茶水點心', rec.drink || '無'],
@@ -526,15 +579,15 @@
 
     const mealNamesBlock = hasMeal
       ? `<div class="detail-names-block">
-          <h4>🍱 用餐名單（共 ${rec.mealCount} 人）</h4>
+          <h4>🍱 用餐名單（共 ${effMealCount} 人）</h4>
           <p>${escapeHtml(rec.mealNames || '（無名單）')}</p>
         </div>`
       : '';
 
     const noMealNamesBlock =
-      Number(rec.noMealCount || 0) > 0
+      effNoMealCount > 0
         ? `<div class="detail-names-block">
-            <h4>🙌 不用餐名單（共 ${rec.noMealCount} 人）</h4>
+            <h4>🙌 不用餐名單（共 ${effNoMealCount} 人）</h4>
             <p>${escapeHtml(rec.noMealNames || '（無名單）')}</p>
           </div>`
         : '';
@@ -1108,7 +1161,11 @@
       }
       teaState.selectedDrinks.add(opt);
       if (opt !== '無' && !teaState.drinkMeta[opt]) {
-        teaState.drinkMeta[opt] = { qty: 1, temp: defaultTempForDrink(opt) };
+        teaState.drinkMeta[opt] = {
+          qty: 1,
+          temp: defaultTempForDrink(opt),
+          unit: defaultUnitForDrink(opt)
+        };
       }
     }
     renderFn();
@@ -1121,6 +1178,8 @@
     const items = [];
     const temps = new Set();
     let totalB = 0;
+    let totalBucket = 0;
+    let totalBottle = 0;
 
     teaState.selectedDrinks.forEach((key) => {
       if (key === '無') {
@@ -1129,16 +1188,23 @@
       }
       const displayName = key === '其他' ? otherInputEl.value.trim() : key;
       if (!displayName) return;
-      const meta = teaState.drinkMeta[key] || { qty: 1, temp: defaultTempForDrink(displayName) };
+      const meta = teaState.drinkMeta[key] || {
+        qty: 1,
+        temp: defaultTempForDrink(displayName),
+        unit: defaultUnitForDrink(displayName)
+      };
       const qty = Number(meta.qty || 1);
       const temp = meta.temp || '常溫';
-      totalB = Math.round((totalB + qty) * 100) / 100;
+      const unit = UNIT_CHOICES.includes(meta.unit) ? meta.unit : defaultUnitForDrink(displayName);
+      if (unit === '桶') totalBucket = Math.round((totalBucket + qty) * 100) / 100;
+      else if (unit === '瓶') totalBottle = Math.round((totalBottle + qty) * 100) / 100;
+      else totalB = Math.round((totalB + qty) * 100) / 100;
       temps.add(temp);
-      items.push(`${displayName}(${temp}) ${formatQtyNumber(qty)}B`);
+      items.push(`${displayName}(${temp}) ${formatQtyNumber(qty)}${unit}`);
     });
 
     const snackCount = Math.max(0, parseInt(teaState.snackCount, 10) || 0);
-    const hasDrinks = totalB > 0;
+    const hasDrinks = totalB > 0 || totalBucket > 0 || totalBottle > 0;
     const hasData = hasDrinks || snackCount > 0;
     const drinkDetails = items.join('、');
 
@@ -1154,6 +1220,8 @@
       drinkDetails,
       temperature: Array.from(temps).join('、'),
       totalB,
+      totalBucket,
+      totalBottle,
       snackCount,
       combinedSummary: summaryParts.join('｜')
     };
@@ -1191,7 +1259,7 @@
       .filter(Boolean);
 
     const customNames = [];
-    let customMeta = { qty: 1, temp: fallbackTemp || '常溫' };
+    let customMeta = { qty: 1, temp: fallbackTemp || '常溫', unit: 'B' };
 
     tokens.forEach((tok) => {
       if (tok === '無') {
@@ -1201,11 +1269,13 @@
       let name = tok;
       let qty = 1;
       let temp = fallbackTemp || '';
+      let unit = '';
 
-      const mQty = name.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*[Bb]$/);
+      const mQty = name.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*([Bb]|桶|瓶)$/);
       if (mQty) {
         name = mQty[1].trim();
         qty = Number(mQty[2]) || 1;
+        unit = mQty[3] === '桶' ? '桶' : mQty[3] === '瓶' ? '瓶' : 'B';
       }
       const mTemp = name.match(/^(.+?)\s*[（(]([^)）]+)[)）]$/);
       if (mTemp) {
@@ -1214,13 +1284,14 @@
         temp = tRaw.includes('冰') || tRaw.includes('冷') ? '冰' : tRaw.includes('熱') ? '熱' : '常溫';
       }
       if (!temp) temp = defaultTempForDrink(name);
+      if (!unit) unit = defaultUnitForDrink(name);
 
       if (stdDrinks.includes(name)) {
         teaState.selectedDrinks.add(name);
-        teaState.drinkMeta[name] = { qty, temp };
+        teaState.drinkMeta[name] = { qty, temp, unit };
       } else {
         customNames.push(name.replace(/^其他[：:]\s*/, ''));
-        customMeta = { qty, temp };
+        customMeta = { qty, temp, unit };
       }
     });
 
@@ -1244,10 +1315,20 @@
     container.innerHTML = '';
     activeDrinks.forEach((key) => {
       if (!teaState.drinkMeta[key]) {
-        teaState.drinkMeta[key] = { qty: 1, temp: defaultTempForDrink(key) };
+        teaState.drinkMeta[key] = {
+          qty: 1,
+          temp: defaultTempForDrink(key),
+          unit: defaultUnitForDrink(key)
+        };
       }
       const meta = teaState.drinkMeta[key];
+      if (!UNIT_CHOICES.includes(meta.unit)) {
+        meta.unit = defaultUnitForDrink(key);
+      }
       const label = key === '其他' ? (otherInputEl.value.trim() || '其他飲料') : key;
+      const isBUnit = meta.unit === 'B';
+      const stepVal = isBUnit ? 0.5 : 1;
+      const minVal = isBUnit ? 0.5 : 1;
 
       const row = document.createElement('div');
       row.className = 'drink-qty-row';
@@ -1272,6 +1353,25 @@
         tempGroup.appendChild(tBtn);
       });
 
+      // 單位切換：B / 桶 / 瓶（預設 B，瓶裝飲料預設瓶）
+      const unitGroup = document.createElement('div');
+      unitGroup.className = 'drink-unit-group';
+      UNIT_CHOICES.forEach((u) => {
+        const uBtn = document.createElement('button');
+        uBtn.type = 'button';
+        uBtn.className = `unit-btn ${meta.unit === u ? 'active' : ''}`;
+        uBtn.textContent = u;
+        uBtn.disabled = isLocked;
+        uBtn.addEventListener('click', () => {
+          meta.unit = u;
+          if (u !== 'B') {
+            meta.qty = Math.max(1, Math.round(meta.qty || 1));
+          }
+          onRerender();
+        });
+        unitGroup.appendChild(uBtn);
+      });
+
       const controls = document.createElement('div');
       controls.className = 'drink-qty-controls';
 
@@ -1284,27 +1384,31 @@
       minusBtn.textContent = '−';
       minusBtn.disabled = isLocked;
       minusBtn.addEventListener('click', () => {
-        meta.qty = Math.max(0.5, Math.round(((meta.qty || 1) - 0.5) * 10) / 10);
+        meta.qty = Math.max(minVal, Math.round(((meta.qty || 1) - stepVal) * 10) / 10);
         onRerender();
       });
 
       const qtyInput = document.createElement('input');
       qtyInput.type = 'number';
-      qtyInput.inputMode = 'decimal';
+      qtyInput.inputMode = isBUnit ? 'decimal' : 'numeric';
       qtyInput.className = 'qty-input';
-      qtyInput.step = '0.5';
-      qtyInput.min = '0.5';
+      qtyInput.step = String(stepVal);
+      qtyInput.min = String(minVal);
       qtyInput.value = formatQtyNumber(meta.qty);
       qtyInput.disabled = isLocked;
       qtyInput.addEventListener('change', () => {
         const parsed = parseFloat(qtyInput.value);
-        meta.qty = !isNaN(parsed) && parsed > 0 ? parsed : 1;
+        if (!isNaN(parsed) && parsed > 0) {
+          meta.qty = isBUnit ? parsed : Math.max(1, Math.round(parsed));
+        } else {
+          meta.qty = 1;
+        }
         qtyInput.value = formatQtyNumber(meta.qty);
       });
 
       const unitSpan = document.createElement('span');
       unitSpan.className = 'qty-unit';
-      unitSpan.textContent = 'B';
+      unitSpan.textContent = meta.unit;
 
       const plusBtn = document.createElement('button');
       plusBtn.type = 'button';
@@ -1312,18 +1416,19 @@
       plusBtn.textContent = '＋';
       plusBtn.disabled = isLocked;
       plusBtn.addEventListener('click', () => {
-        meta.qty = Math.round(((meta.qty || 1) + 0.5) * 10) / 10;
+        meta.qty = Math.round(((meta.qty || 1) + stepVal) * 10) / 10;
         onRerender();
       });
 
       stepper.append(minusBtn, qtyInput, unitSpan, plusBtn);
       controls.appendChild(stepper);
 
-      [0.5, 1, 1.5, 2].forEach((preset) => {
+      const presets = isBUnit ? [0.5, 1, 1.5, 2] : meta.unit === '桶' ? [1, 2, 3, 5] : [1, 5, 10, 20];
+      presets.forEach((preset) => {
         const pBtn = document.createElement('button');
         pBtn.type = 'button';
         pBtn.className = 'chip-mini';
-        pBtn.textContent = `${preset}B`;
+        pBtn.textContent = `${preset}${meta.unit}`;
         pBtn.disabled = isLocked;
         pBtn.addEventListener('click', () => {
           meta.qty = preset;
@@ -1344,7 +1449,7 @@
       });
       controls.appendChild(rmBtn);
 
-      row.append(nameEl, tempGroup, controls);
+      row.append(nameEl, tempGroup, unitGroup, controls);
       container.appendChild(row);
     });
   }
@@ -2549,8 +2654,16 @@
       input.disabled = state.isLocked;
       input.addEventListener('change', () => {
         const val = input.value.trim();
-        if (!val) list.splice(idx, 1);
-        else list[idx] = val;
+        if (!val) {
+          list.splice(idx, 1);
+        } else if (parser.hasGroupCountPattern(val) || /[、,，;；\n\r]/.test(val)) {
+          const expanded = parser.parseNames(val);
+          if (expanded.length > 0) list.splice(idx, 1, ...expanded);
+          else list[idx] = val;
+        } else {
+          list[idx] = val;
+        }
+        state.skipMealStep = state.confirmMealNames.length === 0;
         renderConfirmStep();
       });
 
@@ -2663,8 +2776,24 @@
       return;
     }
 
-    const cleanMeal = state.confirmMealNames.map((s) => s.trim()).filter(Boolean);
-    const cleanNoMeal = state.confirmNoMealNames.map((s) => s.trim()).filter(Boolean);
+    const expandSafe = (arr) => {
+      const out = [];
+      arr.forEach((raw) => {
+        const s = String(raw || '').trim();
+        if (!s) return;
+        if (parser.hasGroupCountPattern(s)) {
+          const expanded = parser.parseNames(s);
+          if (expanded.length > 0) {
+            out.push(...expanded);
+            return;
+          }
+        }
+        out.push(s);
+      });
+      return out;
+    };
+    const cleanMeal = expandSafe(state.confirmMealNames);
+    const cleanNoMeal = expandSafe(state.confirmNoMealNames);
 
     if (cleanMeal.length === 0 && cleanNoMeal.length === 0) {
       return showToast('用餐與不用餐名單皆為空，無法儲存', 'warn');
@@ -2729,6 +2858,8 @@
       drinkDetails: teaData.drinkDetails,
       temperature: teaData.temperature,
       totalB: teaData.totalB,
+      totalBucket: teaData.totalBucket,
+      totalBottle: teaData.totalBottle,
       snackCount: teaData.snackCount,
       // 獨立茶水點心備註，不再混入用餐備註
       notes: els.inputTeaNotesStep4.value.trim()
@@ -3094,6 +3225,8 @@
       drinkDetails: serialized.drinkDetails,
       temperature: serialized.temperature,
       totalB: serialized.totalB,
+      totalBucket: serialized.totalBucket,
+      totalBottle: serialized.totalBottle,
       snackCount: serialized.snackCount,
       notes: els.inputTeaNotes.value.trim(),
       source: '獨立申請'
@@ -3106,12 +3239,13 @@
       state.queryContext.dirty = true;
 
       resetTeaFormKeepApplicant(true);
+      const totalsDesc = formatTeaTotalsText(serialized);
       showSaveSuccessModal({
         title: res.savedLocally ? '已暫存於本機！' : '茶水點心已儲存成功！',
         message: '申請資料已寫入後台「茶水申請」，欄位已清空（保留申請人），可繼續輸入下一筆。',
         metaLines: [
           `日期：${record.date}　｜　單位：${record.group}　｜　領取：${record.pickupTime}`,
-          `飲料：${record.drinkDetails || '無'}（共 ${record.totalB}B）`,
+          `飲料：${record.drinkDetails || '無'}${record.drinkDetails ? `（合計 ${totalsDesc}）` : ''}`,
           `點心：${record.snackCount} 份`,
           `最後異動時間：${res.updatedAt}`
         ]
@@ -3326,8 +3460,8 @@
     let mealBatchCount = 0;
 
     list.forEach((r) => {
-      const mc = Number(r.mealCount || 0);
-      const nmc = Number(r.noMealCount || 0);
+      const mc = parser.resolveEffectiveCount(r.mealNames, r.mealCount);
+      const nmc = parser.resolveEffectiveCount(r.noMealNames, r.noMealCount);
       totalMeals += mc;
       totalNoMeals += nmc;
       if (mc > 0) {
@@ -3358,17 +3492,59 @@
 
     els.kpiNoMealCount.textContent = totalNoMeals;
 
-    const totalTeaB = Math.round(teaList.reduce((acc, t) => acc + Number(t.totalB || 0), 0) * 100) / 100;
-    const totalSnacks = teaList.reduce((acc, t) => acc + Number(t.snackCount || 0), 0);
-    els.kpiTeaSummary.textContent = `${totalTeaB} B`;
-    els.kpiSnackSummary.textContent = `茶水 ${teaList.length} 筆 · 點心 ${totalSnacks} 份`;
+    const teaTotals = computeTeaUnitTotals(teaList);
+    els.kpiTeaSummary.textContent = formatTeaTotalsText(teaTotals);
+    els.kpiSnackSummary.textContent = `茶水 ${teaList.length} 筆 · 點心 ${teaTotals.totalSnacks} 份`;
 
     els.queryResultCount.textContent = `共 ${list.length} 筆餐點紀錄`;
 
     if (list.length === 0) {
-      els.queryTableBody.innerHTML = `<tr><td colspan="11" class="empty-cell">查無符合條件的回報紀錄</td></tr>`;
+      els.queryTableBody.innerHTML = `<tr><td colspan="13" class="empty-cell">查無符合條件的回報紀錄</td></tr>`;
       return;
     }
+
+    const renderExpandableNamesTd = (tdEl, rawNames, effCount) => {
+      const str = String(rawNames || '').trim();
+      if (!str) {
+        tdEl.textContent = '-';
+        return;
+      }
+      const parsed = parser.parseNames(str);
+      const compact = parser.compactDisplayNames(parsed);
+      const totalCnt = effCount || parsed.length;
+
+      // 人數 <= 5 且未展開成超長字串時直接完整顯示
+      if (parsed.length <= 5 && str.length <= 40) {
+        tdEl.textContent = parsed.join('、');
+        return;
+      }
+
+      const previewText =
+        compact.length <= 4 && compact.join('、').length <= 36
+          ? compact.join('、')
+          : `${parsed.slice(0, 4).join('、')}…（共${totalCnt}人）`;
+      const fullText = parsed.join('、');
+
+      // 若壓縮後已等於完整文字（例如只有單純原始字串）就不必展開按鈕
+      if (previewText === fullText) {
+        tdEl.textContent = fullText;
+        return;
+      }
+
+      let expanded = false;
+      const span = document.createElement('span');
+      span.textContent = previewText;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'names-toggle-btn';
+      btn.textContent = '展開';
+      btn.addEventListener('click', () => {
+        expanded = !expanded;
+        span.textContent = expanded ? fullText : previewText;
+        btn.textContent = expanded ? '收合' : '展開';
+      });
+      tdEl.append(span, btn);
+    };
 
     const parseUpdatedAtMs = (val) => {
       const s = String(val || '').trim();
@@ -3406,27 +3582,34 @@
         .join(' / ');
       const locked = cfg.checkDateLocked(rec.date).locked;
 
-      const isSpecRec = rec.mealCount > 0 && Boolean(rec.specialMeal && rec.specialMeal !== '一般');
-      const portionCellHtml = rec.mealCount > 0
+      const effMealCount = parser.resolveEffectiveCount(rec.mealNames, rec.mealCount);
+      const effNoMealCount = parser.resolveEffectiveCount(rec.noMealNames, rec.noMealCount);
+      const isSpecRec = effMealCount > 0 && Boolean(rec.specialMeal && rec.specialMeal !== '一般');
+      const portionCellHtml = effMealCount > 0
         ? isSpecRec
-          ? `<span class="badge-portion badge-special">${escapeHtml(rec.specialMeal)} × ${rec.mealCount}</span>`
-          : `<span class="badge-portion">${escapeHtml(normalizePortionStr(rec.portion))} × ${rec.mealCount}</span>`
+          ? `<span class="badge-portion badge-special">${escapeHtml(rec.specialMeal)} × ${effMealCount}</span>`
+          : `<span class="badge-portion">${escapeHtml(normalizePortionStr(rec.portion))} × ${effMealCount}</span>`
         : '-';
 
-      // 欄位順序：操作 | 日期 | 申請人 | 組別 | 餐別 | 送餐地點 | 餐量×份數 | 不用餐 | 特殊餐/餐具/茶水 | 備註 | 最後異動時間
+      // 欄位順序：操作 | 日期 | 申請人 | 組別 | 餐別 | 送餐地點 | 餐量×份數 | 不用餐 | 用餐名單 | 不用餐名單 | 特殊餐/餐具/茶水 | 備註 | 最後異動時間
       tr.innerHTML = `
         <td class="col-action-sticky"><button type="button" class="btn btn-sm btn-outline btn-jump-rec">${locked ? '檢視' : '編輯'}</button></td>
         <td>${escapeHtml(rec.date)}</td>
         <td>${escapeHtml(rec.applicant)}</td>
         <td><strong>${escapeHtml(rec.group)}</strong></td>
-        <td>${escapeHtml(rec.mealType || (rec.mealCount > 0 ? '午齋' : '不用餐'))}</td>
+        <td>${escapeHtml(rec.mealType || (effMealCount > 0 ? '午齋' : '不用餐'))}</td>
         <td>${escapeHtml(rec.location || '-')}</td>
         <td>${portionCellHtml}</td>
-        <td>${rec.noMealCount > 0 ? `${rec.noMealCount} 人` : '-'}</td>
+        <td>${effNoMealCount > 0 ? `${effNoMealCount} 人` : '-'}</td>
+        <td class="names-cell meal-names-td"></td>
+        <td class="names-cell nomeal-names-td"></td>
         <td>${escapeHtml(extras || '-')}</td>
         <td>${escapeHtml(rec.notes || '-')}</td>
         <td>${escapeHtml(rec.updatedAt || '-')}</td>
       `;
+
+      renderExpandableNamesTd(tr.querySelector('.meal-names-td'), rec.mealNames, effMealCount);
+      renderExpandableNamesTd(tr.querySelector('.nomeal-names-td'), rec.noMealNames, effNoMealCount);
 
       tr.querySelector('.btn-jump-rec').addEventListener('click', async () => {
         // 若為已鎖定紀錄（檢視），改以專屬唯讀彈窗檢視明細，避免覆蓋或鎖死「入寺/用餐回報」填報畫面
@@ -3500,9 +3683,11 @@
     let totalNoMeals = 0;
     let mealBatchCount = 0;
 
+    const isBreakfastOrDinnerOnly = mealFilter === '早齋' || mealFilter === '藥石';
+
     list.forEach((r) => {
-      const mc = Number(r.mealCount || 0);
-      const nmc = Number(r.noMealCount || 0);
+      const mc = parser.resolveEffectiveCount(r.mealNames, r.mealCount);
+      const nmc = parser.resolveEffectiveCount(r.noMealNames, r.noMealCount);
       totalMeals += mc;
       totalNoMeals += nmc;
       if (mc > 0) {
@@ -3527,17 +3712,18 @@
     ];
     const locParts = Object.entries(locMap).map(([k, v]) => `${k} ${v}`);
 
-    const totalTeaB = Math.round(teaList.reduce((acc, t) => acc + Number(t.totalB || 0), 0) * 100) / 100;
-    const totalSnacks = teaList.reduce((acc, t) => acc + Number(t.snackCount || 0), 0);
+    const teaTotals = computeTeaUnitTotals(teaList);
 
     lines.push(`🍱 總用餐份數：${totalMeals} 份（${mealBatchCount} 筆）`);
     if (pParts.length) lines.push(`・餐量分佈：${pParts.join('、')}`);
     if (locParts.length) lines.push(`・地點分佈：${locParts.join('、')}`);
     if (totalNoMeals > 0) lines.push(`🙌 不用餐：${totalNoMeals} 人`);
-    lines.push(`🍵 茶水點心：${totalTeaB} B｜點心 ${totalSnacks} 份（${teaList.length} 筆）`);
+    if (!isBreakfastOrDinnerOnly) {
+      lines.push(`🍵 茶水點心：${formatTeaTotalsText(teaTotals)}｜點心 ${teaTotals.totalSnacks} 份（${teaList.length} 筆）`);
+    }
 
     // 依日期 → 餐別 → 地點整理各組明細（合併同組混搭餐量）
-    const mealActive = list.filter((r) => Number(r.mealCount || 0) > 0);
+    const mealActive = list.filter((r) => parser.resolveEffectiveCount(r.mealNames, r.mealCount) > 0);
     if (mealActive.length > 0) {
       const byDate = new Map();
       mealActive.forEach((r) => {
@@ -3563,7 +3749,7 @@
 
         mealTypes.forEach((mt) => {
           const mtRecs = dayRecs.filter((r) => (r.mealType || '午齋') === mt);
-          const mtTotal = mtRecs.reduce((s, r) => s + Number(r.mealCount || 0), 0);
+          const mtTotal = mtRecs.reduce((s, r) => s + parser.resolveEffectiveCount(r.mealNames, r.mealCount), 0);
           lines.push(`▸ ${mt}（${mtTotal} 份）`);
 
           const qtyCols = window.MealExcelExporter.collectQtyColumns(mtRecs);
@@ -3580,14 +3766,23 @@
             items.forEach((it) => {
               const pStr = window.MealExcelExporter.formatQtySummary(it.counts, qtyCols);
               const extra = [it.special, it.notes].filter(Boolean).join('／');
-              lines.push(`・${it.group}：${pStr}${extra ? `（${extra}）` : ''}`);
+              let groupLabel = it.group;
+              if (isBreakfastOrDinnerOnly) {
+                const compactNames = parser.compactDisplayNames(it.names || []);
+                if (compactNames.length === 1) {
+                  groupLabel = `${it.group} ${compactNames[0]}`;
+                } else if (compactNames.length > 1) {
+                  groupLabel = `${it.group}（${compactNames.join('、')}）`;
+                }
+              }
+              lines.push(`・${groupLabel}：${pStr}${extra ? `（${extra}）` : ''}`);
             });
           });
         });
       });
     }
 
-    if (teaList.length > 0) {
+    if (!isBreakfastOrDinnerOnly && teaList.length > 0) {
       lines.push('');
       lines.push('【茶水點心明細】');
       const pickupOrder = ['早齋後', '午齋後'];
@@ -3607,9 +3802,9 @@
       });
     }
 
-    if (mealActive.length === 0 && teaList.length === 0 && totalNoMeals === 0) {
+    if (mealActive.length === 0 && (isBreakfastOrDinnerOnly || teaList.length === 0) && totalNoMeals === 0) {
       lines.push('');
-      lines.push('（此查詢條件下尚無用餐與茶水點心資料）');
+      lines.push(isBreakfastOrDinnerOnly ? '（此查詢條件下尚無用餐資料）' : '（此查詢條件下尚無用餐與茶水點心資料）');
     }
 
     return lines.join('\n');
@@ -3717,10 +3912,11 @@
       els.exportMealPreview.textContent =
         mealRecords.length > 0 ? `共 ${agg.length} 組、總計 ${totalMeals} 份（${mt}）` : `尚無 ${mt} 用餐紀錄（可匯出空白表）`;
 
-      const totalTeaB = Math.round(teaRecords.reduce((acc, t) => acc + Number(t.totalB || 0), 0) * 100) / 100;
-      const totalSnacks = teaRecords.reduce((acc, t) => acc + Number(t.snackCount || 0), 0);
+      const teaTotals = computeTeaUnitTotals(teaRecords);
       els.exportTeaPreview.textContent =
-        teaRecords.length > 0 ? `共 ${teaRecords.length} 筆申請、飲料 ${totalTeaB}B、點心 ${totalSnacks} 份` : '尚無茶水點心申請（可匯出空白登記表）';
+        teaRecords.length > 0
+          ? `共 ${teaRecords.length} 筆申請、飲料 ${formatTeaTotalsText(teaTotals)}、點心 ${teaTotals.totalSnacks} 份`
+          : '尚無茶水點心申請（可匯出空白登記表）';
 
       els.exportRosterPreview.textContent =
         mealRecords.length > 0

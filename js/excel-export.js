@@ -221,11 +221,16 @@
           group,
           special,
           notes,
+          names: [],
           counts: makeEmptyCounts(cols)
         });
       }
       const entry = map.get(key);
       entry.counts[qKey] = (entry.counts[qKey] || 0) + qty;
+      const recNames = splitRosterNames(rec.mealNames);
+      if (recNames.length > 0) {
+        entry.names.push(...recNames);
+      }
     });
 
     return Array.from(map.values());
@@ -789,7 +794,7 @@
   }
 
   /**
-   * 將茶水申請紀錄拆分為符合 Excel 表格的列（動態對應清單飲料欄；同筆不同溫度自動分列，點心不重複計）
+   * 將茶水申請紀錄拆分為符合 Excel 表格的列（動態對應清單飲料欄；同筆不同溫度或單位自動分列，確保 B / 桶 / 瓶統計互不混加，點心不重複計）
    */
   function expandTeaRowsForExcel(teaRecords, baseDrinkCols) {
     const colsList = resolveTeaDrinkColumns(baseDrinkCols);
@@ -812,11 +817,15 @@
         let name = tok;
         let temp = defaultTemp;
         let qty = 1;
+        let qtyUnit = '';
 
-        const mQty = name.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*[Bb]?$/);
+        const mQty = name.match(/^(.+?)\s*(\d+(?:\.\d+)?)\s*([Bb]|桶|瓶)?$/);
         if (mQty) {
           name = mQty[1].trim();
           qty = Number(mQty[2]) || 1;
+          if (mQty[3] === '桶') qtyUnit = '桶';
+          else if (mQty[3] === '瓶') qtyUnit = '瓶';
+          else if (mQty[3]) qtyUnit = 'B';
         }
         const mTemp = name.match(/^(.+?)\s*[（(]([^)）]+)[)）]$/);
         if (mTemp) {
@@ -827,10 +836,13 @@
         } else if (name.includes('熱')) {
           temp = '熱';
         }
+        if (!qtyUnit) {
+          qtyUnit = name.includes('瓶') ? '瓶' : 'B';
+        }
 
         const idx = findDrinkColIndex(name, colsList);
         if (idx === -1) hasOtherDrink = true;
-        return { name, temp, qty, idx };
+        return { name, temp, qty, qtyUnit, idx };
       });
 
       return { applicant, unit, pickupTime, snack, baseNote, items };
@@ -844,28 +856,30 @@
 
     const out = [];
     parsedRecords.forEach((rec) => {
-      const byTemp = new Map();
+      const byTempUnit = new Map();
       rec.items.forEach((it) => {
-        if (!byTemp.has(it.temp)) {
-          byTemp.set(it.temp, { cols: Array(colCount).fill(0), extraNotes: [] });
+        const gKey = `${it.temp}||${it.qtyUnit}`;
+        if (!byTempUnit.has(gKey)) {
+          byTempUnit.set(gKey, { temp: it.temp, qtyUnit: it.qtyUnit, cols: Array(colCount).fill(0), extraNotes: [] });
         }
-        const bucket = byTemp.get(it.temp);
+        const bucket = byTempUnit.get(gKey);
         const targetIdx = it.idx !== -1 ? it.idx : otherColIdx;
         if (targetIdx !== -1) {
           bucket.cols[targetIdx] = Math.round((bucket.cols[targetIdx] + it.qty) * 100) / 100;
         }
         if (it.idx === -1) {
-          bucket.extraNotes.push(`${it.name} ${it.qty}B`);
+          bucket.extraNotes.push(`${it.name} ${it.qty}${it.qtyUnit}`);
         }
       });
 
-      if (byTemp.size === 0) {
+      if (byTempUnit.size === 0) {
         if (rec.snack > 0 || rec.baseNote) {
           out.push({
             applicant: rec.applicant,
             unit: rec.unit,
             cols: Array(colCount).fill(0),
             temp: '',
+            qtyUnit: '',
             snack: rec.snack,
             pickupTime: rec.pickupTime,
             notes: rec.baseNote
@@ -875,7 +889,7 @@
       }
 
       let isFirst = true;
-      byTemp.forEach((bucket, temp) => {
+      byTempUnit.forEach((bucket) => {
         const noteParts = [];
         if (bucket.extraNotes.length) noteParts.push(bucket.extraNotes.join('、'));
         if (isFirst && rec.baseNote) noteParts.push(rec.baseNote);
@@ -883,7 +897,8 @@
           applicant: rec.applicant,
           unit: rec.unit,
           cols: bucket.cols,
-          temp,
+          temp: bucket.temp,
+          qtyUnit: bucket.qtyUnit,
           snack: isFirst ? rec.snack : 0,
           pickupTime: rec.pickupTime,
           notes: noteParts.join('；')
@@ -913,12 +928,19 @@
     const lastDrinkColL = colNumToLetter(lastDrinkColIdx);
     const tempColIdx = lastDrinkColIdx + 1;
     const tempColL = colNumToLetter(tempColIdx);
-    const qtyColIdx = lastDrinkColIdx + 2;
-    const snackColIdx = lastDrinkColIdx + 3;
+    const unitColIdx = lastDrinkColIdx + 2;
+    const unitColL = colNumToLetter(unitColIdx);
+    const qtyBColIdx = lastDrinkColIdx + 3;
+    const qtyBColL = colNumToLetter(qtyBColIdx);
+    const qtyBucketColIdx = lastDrinkColIdx + 4;
+    const qtyBucketColL = colNumToLetter(qtyBucketColIdx);
+    const qtyBottleColIdx = lastDrinkColIdx + 5;
+    const qtyBottleColL = colNumToLetter(qtyBottleColIdx);
+    const snackColIdx = lastDrinkColIdx + 6;
     const snackColL = colNumToLetter(snackColIdx);
-    const pickupColIdx = lastDrinkColIdx + 4;
+    const pickupColIdx = lastDrinkColIdx + 7;
     const pickupColL = colNumToLetter(pickupColIdx);
-    const noteColIdx = lastDrinkColIdx + 5;
+    const noteColIdx = lastDrinkColIdx + 8;
     const noteColL = colNumToLetter(noteColIdx);
 
     const ws = wb.addWorksheet('茶水點心登記表', { views: [{ showGridLines: true }] });
@@ -927,10 +949,13 @@
       { width: 11 },   // B 姓名
       { width: 12 },   // C 單位
       ...colsList.map((name) => ({ width: name.length >= 4 ? 10.5 : 9.5 })), // 動態飲料欄
-      { width: 13.5 }, // 溫度
-      { width: 11 },   // 飲料數量(B)
-      { width: 11 },   // 點心(份)
-      { width: 15.5 }, // 領取時間
+      { width: 12.5 }, // 溫度
+      { width: 9.5 },  // 單位(B/桶/瓶)
+      { width: 10.5 }, // 飲料數量(B)
+      { width: 9.5 },  // 桶數(桶)
+      { width: 9.5 },  // 瓶裝(瓶)
+      { width: 10 },   // 點心(份)
+      { width: 14.5 }, // 領取時間
       { width: 22 }    // 備註
     ];
 
@@ -952,7 +977,10 @@
       '單位',
       ...colsList,
       '溫度\n(冰/常溫/熱)',
+      '單位\n(B/桶/瓶)',
       '飲料數量\n(B)',
+      '桶數\n(桶)',
+      '瓶裝\n(瓶)',
       '點心\n(份)',
       '領取時間\n(早齋後/午齋後)',
       '備註'
@@ -961,9 +989,14 @@
       const colIdx = idx + 1;
       const cell = ws.getRow(2).getCell(colIdx);
       cell.value = h;
+      const hdrFill = colIdx === snackColIdx
+        ? 'FFC55A11'
+        : (colIdx === qtyBucketColIdx || colIdx === qtyBottleColIdx)
+          ? 'FF3B6E8C'
+          : 'FF2F5597';
       styleCell(cell, {
         font: { bold: true, size: 10, color: { argb: 'FFFFFFFF' } },
-        fill: colIdx === snackColIdx ? 'FFC55A11' : 'FF2F5597',
+        fill: hdrFill,
         alignment: { vertical: 'middle', horizontal: 'center', wrapText: true },
         border: THIN_BORDER
       });
@@ -994,37 +1027,57 @@
         rowDrinkSum = Math.round((rowDrinkSum + v) * 100) / 100;
       }
 
+      const rowUnit = item ? (item.qtyUnit || '') : '';
       row.getCell(tempColIdx).value = item ? item.temp : '';
-      row.getCell(qtyColIdx).value = {
-        formula: `IF(SUM(D${r}:${lastDrinkColL}${r})=0,"",SUM(D${r}:${lastDrinkColL}${r}))`,
-        result: rowDrinkSum > 0 ? rowDrinkSum : ''
+      row.getCell(unitColIdx).value = rowUnit;
+      row.getCell(qtyBColIdx).value = {
+        formula: `IF(AND(${unitColL}${r}="B",SUM(D${r}:${lastDrinkColL}${r})>0),SUM(D${r}:${lastDrinkColL}${r}),"")`,
+        result: rowUnit === 'B' && rowDrinkSum > 0 ? rowDrinkSum : ''
+      };
+      row.getCell(qtyBucketColIdx).value = {
+        formula: `IF(AND(${unitColL}${r}="桶",SUM(D${r}:${lastDrinkColL}${r})>0),SUM(D${r}:${lastDrinkColL}${r}),"")`,
+        result: rowUnit === '桶' && rowDrinkSum > 0 ? rowDrinkSum : ''
+      };
+      row.getCell(qtyBottleColIdx).value = {
+        formula: `IF(AND(${unitColL}${r}="瓶",SUM(D${r}:${lastDrinkColL}${r})>0),SUM(D${r}:${lastDrinkColL}${r}),"")`,
+        result: rowUnit === '瓶' && rowDrinkSum > 0 ? rowDrinkSum : ''
       };
       row.getCell(snackColIdx).value = item && item.snack > 0 ? item.snack : null;
       row.getCell(pickupColIdx).value = item ? item.pickupTime : '';
       row.getCell(noteColIdx).value = item ? item.notes : '';
 
       for (let c = 1; c <= noteColIdx; c++) {
-        const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
-        const isSnackNum = c === snackColIdx;
+        const isDrinkDec = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyBColIdx;
+        const isIntQty = c === qtyBucketColIdx || c === qtyBottleColIdx || c === snackColIdx;
+        const isBoldQty = c === qtyBColIdx || c === qtyBucketColIdx || c === qtyBottleColIdx || c === snackColIdx;
         styleCell(row.getCell(c), {
-          font: { size: 10, bold: c === qtyColIdx || c === snackColIdx, color: { argb: c === snackColIdx ? 'FFC55A11' : 'FF000000' } },
+          font: { size: 10, bold: isBoldQty, color: { argb: c === snackColIdx ? 'FFC55A11' : 'FF000000' } },
           fill: c === snackColIdx ? 'FFFFF8F3' : fill,
           alignment: { vertical: 'middle', horizontal: c === noteColIdx ? 'left' : 'center', wrapText: c === noteColIdx },
           border: THIN_BORDER,
-          numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
+          numFmt: isDrinkDec ? DEC_DASH_FMT : isIntQty ? INT_DASH_FMT : undefined
         });
       }
     }
 
     function calcBucket(pickup, temp) {
       const cols = Array(drinkCount).fill(0);
+      let sumB = 0;
+      let sumBucket = 0;
+      let sumBottle = 0;
       expanded.forEach((it) => {
         if (it.pickupTime === pickup && it.temp === temp) {
-          for (let k = 0; k < drinkCount; k++) cols[k] = Math.round((cols[k] + it.cols[k]) * 100) / 100;
+          let rowSum = 0;
+          for (let k = 0; k < drinkCount; k++) {
+            cols[k] = Math.round((cols[k] + it.cols[k]) * 100) / 100;
+            rowSum = Math.round((rowSum + it.cols[k]) * 100) / 100;
+          }
+          if (it.qtyUnit === '桶') sumBucket = Math.round((sumBucket + rowSum) * 100) / 100;
+          else if (it.qtyUnit === '瓶') sumBottle = Math.round((sumBottle + rowSum) * 100) / 100;
+          else if (it.qtyUnit === 'B') sumB = Math.round((sumB + rowSum) * 100) / 100;
         }
       });
-      const sum = Math.round(cols.reduce((a, b) => a + b, 0) * 100) / 100;
-      return { cols, sum };
+      return { cols, sumB, sumBucket, sumBottle };
     }
 
     function calcSnackSum(pickup) {
@@ -1054,12 +1107,19 @@
 
       const tStart = cur;
       const sessionCols = Array(drinkCount).fill(0);
+      let sessionSumB = 0;
+      let sessionSumBucket = 0;
+      let sessionSumBottle = 0;
+
       tempDefs.forEach((td) => {
         const r = cur++;
         ws.getRow(r).height = 22.05;
         ws.mergeCells(`A${r}:C${r}`);
         const calc = calcBucket(pickupLabel, td.temp);
         for (let k = 0; k < drinkCount; k++) sessionCols[k] = Math.round((sessionCols[k] + calc.cols[k]) * 100) / 100;
+        sessionSumB = Math.round((sessionSumB + calc.sumB) * 100) / 100;
+        sessionSumBucket = Math.round((sessionSumBucket + calc.sumBucket) * 100) / 100;
+        sessionSumBottle = Math.round((sessionSumBottle + calc.sumBottle) * 100) / 100;
 
         ws.getRow(r).getCell(1).value = td.label;
         for (let k = 0; k < drinkCount; k++) {
@@ -1070,18 +1130,33 @@
           };
         }
         ws.getRow(r).getCell(tempColIdx).value = td.temp;
-        ws.getRow(r).getCell(qtyColIdx).value = { formula: `SUM(D${r}:${lastDrinkColL}${r})`, result: calc.sum };
+        ws.getRow(r).getCell(unitColIdx).value = '-';
+        ws.getRow(r).getCell(qtyBColIdx).value = {
+          formula: `SUMIFS($${qtyBColL}$${dataStart}:$${qtyBColL}$${dataEnd},$${tempColL}$${dataStart}:$${tempColL}$${dataEnd},"${td.temp}",$${pickupColL}$${dataStart}:$${pickupColL}$${dataEnd},"${pickupLabel}")`,
+          result: calc.sumB
+        };
+        ws.getRow(r).getCell(qtyBucketColIdx).value = {
+          formula: `SUMIFS($${qtyBucketColL}$${dataStart}:$${qtyBucketColL}$${dataEnd},$${tempColL}$${dataStart}:$${tempColL}$${dataEnd},"${td.temp}",$${pickupColL}$${dataStart}:$${pickupColL}$${dataEnd},"${pickupLabel}")`,
+          result: calc.sumBucket
+        };
+        ws.getRow(r).getCell(qtyBottleColIdx).value = {
+          formula: `SUMIFS($${qtyBottleColL}$${dataStart}:$${qtyBottleColL}$${dataEnd},$${tempColL}$${dataStart}:$${tempColL}$${dataEnd},"${td.temp}",$${pickupColL}$${dataStart}:$${pickupColL}$${dataEnd},"${pickupLabel}")`,
+          result: calc.sumBottle
+        };
         ws.getRow(r).getCell(snackColIdx).value = '-';
         ws.getRow(r).getCell(pickupColIdx).value = pickupLabel;
         ws.getRow(r).getCell(noteColIdx).value = '';
 
         for (let c = 1; c <= noteColIdx; c++) {
+          const isDec = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyBColIdx;
+          const isInt = c === qtyBucketColIdx || c === qtyBottleColIdx;
+          const isBold = c === 1 || c === qtyBColIdx || c === qtyBucketColIdx || c === qtyBottleColIdx;
           styleCell(ws.getRow(r).getCell(c), {
-            font: { size: 10, bold: c === 1 || c === qtyColIdx, color: { argb: 'FF000000' } },
+            font: { size: 10, bold: isBold, color: { argb: 'FF000000' } },
             fill: td.fill,
             alignment: { vertical: 'middle', horizontal: 'center' },
             border: THIN_BORDER,
-            numFmt: (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx ? DEC_DASH_FMT : undefined
+            numFmt: isDec ? DEC_DASH_FMT : isInt ? INT_DASH_FMT : undefined
           });
         }
       });
@@ -1090,7 +1165,6 @@
       const subRow = cur++;
       ws.getRow(subRow).height = 25.05;
       ws.mergeCells(`A${subRow}:C${subRow}`);
-      const sessionSum = Math.round(sessionCols.reduce((a, b) => a + b, 0) * 100) / 100;
       const snackSum = calcSnackSum(pickupLabel);
 
       ws.getRow(subRow).getCell(1).value = `【${pickupLabel}】小計`;
@@ -1099,7 +1173,10 @@
         ws.getRow(subRow).getCell(firstDrinkColIdx + k).value = { formula: `SUM(${colL}${tStart}:${colL}${tEnd})`, result: sessionCols[k] };
       }
       ws.getRow(subRow).getCell(tempColIdx).value = '全部溫度';
-      ws.getRow(subRow).getCell(qtyColIdx).value = { formula: `SUM(D${subRow}:${lastDrinkColL}${subRow})`, result: sessionSum };
+      ws.getRow(subRow).getCell(unitColIdx).value = '-';
+      ws.getRow(subRow).getCell(qtyBColIdx).value = { formula: `SUM(${qtyBColL}${tStart}:${qtyBColL}${tEnd})`, result: sessionSumB };
+      ws.getRow(subRow).getCell(qtyBucketColIdx).value = { formula: `SUM(${qtyBucketColL}${tStart}:${qtyBucketColL}${tEnd})`, result: sessionSumBucket };
+      ws.getRow(subRow).getCell(qtyBottleColIdx).value = { formula: `SUM(${qtyBottleColL}${tStart}:${qtyBottleColL}${tEnd})`, result: sessionSumBottle };
       ws.getRow(subRow).getCell(snackColIdx).value = {
         formula: `SUMIFS($${snackColL}$${dataStart}:$${snackColL}$${dataEnd},$${pickupColL}$${dataStart}:$${pickupColL}$${dataEnd},"${pickupLabel}")`,
         result: snackSum
@@ -1108,18 +1185,18 @@
       ws.getRow(subRow).getCell(noteColIdx).value = '';
 
       for (let c = 1; c <= noteColIdx; c++) {
-        const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
-        const isSnackNum = c === snackColIdx;
+        const isDec = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyBColIdx;
+        const isInt = c === qtyBucketColIdx || c === qtyBottleColIdx || c === snackColIdx;
         styleCell(ws.getRow(subRow).getCell(c), {
           font: { bold: true, size: 10, color: { argb: c === snackColIdx ? 'FFC55A11' : 'FF1F4E78' } },
           fill: 'FFD9E1F2',
           alignment: { vertical: 'middle', horizontal: 'center' },
           border: SUBTOTAL_BORDER,
-          numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
+          numFmt: isDec ? DEC_DASH_FMT : isInt ? INT_DASH_FMT : undefined
         });
       }
 
-      return { subRow, cols: sessionCols, sum: sessionSum, snackSum };
+      return { subRow, cols: sessionCols, sumB: sessionSumB, sumBucket: sessionSumBucket, sumBottle: sessionSumBottle, snackSum };
     }
 
     const sMorning = writeSessionSummary('早齋後');
@@ -1129,7 +1206,9 @@
     ws.getRow(totalRow).height = 28.05;
     ws.mergeCells(`A${totalRow}:C${totalRow}`);
     const grandDrinkCols = sMorning.cols.map((v, i) => Math.round((v + sNoon.cols[i]) * 100) / 100);
-    const grandDrinkSum = Math.round((sMorning.sum + sNoon.sum) * 100) / 100;
+    const grandSumB = Math.round((sMorning.sumB + sNoon.sumB) * 100) / 100;
+    const grandSumBucket = Math.round((sMorning.sumBucket + sNoon.sumBucket) * 100) / 100;
+    const grandSumBottle = Math.round((sMorning.sumBottle + sNoon.sumBottle) * 100) / 100;
     const grandSnackSum = sMorning.snackSum + sNoon.snackSum;
 
     ws.getRow(totalRow).getCell(1).value = '【全天總計】早齋後 + 午齋後';
@@ -1138,20 +1217,23 @@
       ws.getRow(totalRow).getCell(firstDrinkColIdx + k).value = { formula: `${colL}${sMorning.subRow}+${colL}${sNoon.subRow}`, result: grandDrinkCols[k] };
     }
     ws.getRow(totalRow).getCell(tempColIdx).value = '全時段';
-    ws.getRow(totalRow).getCell(qtyColIdx).value = { formula: `SUM(D${totalRow}:${lastDrinkColL}${totalRow})`, result: grandDrinkSum };
+    ws.getRow(totalRow).getCell(unitColIdx).value = '-';
+    ws.getRow(totalRow).getCell(qtyBColIdx).value = { formula: `${qtyBColL}${sMorning.subRow}+${qtyBColL}${sNoon.subRow}`, result: grandSumB };
+    ws.getRow(totalRow).getCell(qtyBucketColIdx).value = { formula: `${qtyBucketColL}${sMorning.subRow}+${qtyBucketColL}${sNoon.subRow}`, result: grandSumBucket };
+    ws.getRow(totalRow).getCell(qtyBottleColIdx).value = { formula: `${qtyBottleColL}${sMorning.subRow}+${qtyBottleColL}${sNoon.subRow}`, result: grandSumBottle };
     ws.getRow(totalRow).getCell(snackColIdx).value = { formula: `${snackColL}${sMorning.subRow}+${snackColL}${sNoon.subRow}`, result: grandSnackSum };
     ws.getRow(totalRow).getCell(pickupColIdx).value = '全天合計';
     ws.getRow(totalRow).getCell(noteColIdx).value = '';
 
     for (let c = 1; c <= noteColIdx; c++) {
-      const isDrinkNum = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyColIdx;
-      const isSnackNum = c === snackColIdx;
+      const isDec = (c >= firstDrinkColIdx && c <= lastDrinkColIdx) || c === qtyBColIdx;
+      const isInt = c === qtyBucketColIdx || c === qtyBottleColIdx || c === snackColIdx;
       styleCell(ws.getRow(totalRow).getCell(c), {
         font: { bold: true, size: 11, color: { argb: 'FF800000' } },
         fill: 'FFFCE4D6',
         alignment: { vertical: 'middle', horizontal: 'center' },
         border: TOTAL_BORDER,
-        numFmt: isDrinkNum ? DEC_DASH_FMT : isSnackNum ? INT_DASH_FMT : undefined
+        numFmt: isDec ? DEC_DASH_FMT : isInt ? INT_DASH_FMT : undefined
       });
     }
 
@@ -1179,6 +1261,9 @@
   // - 人名超過 4 個字時，字體自動縮小為 13pt
   // ============================================================================
   function splitRosterNames(raw) {
+    if (typeof window !== 'undefined' && window.NameParser && typeof window.NameParser.parseNames === 'function') {
+      return window.NameParser.parseNames(String(raw || ''));
+    }
     return String(raw || '')
       .split(/[、,，;；\n\r]+/)
       .map((s) => s.trim())

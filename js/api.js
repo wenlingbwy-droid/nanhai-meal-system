@@ -586,6 +586,8 @@ window.MealAPI = (function () {
         drinkDetails: teaSync.drinkDetails || '',
         temperature: teaSync.temperature || '',
         totalB: Number(teaSync.totalB || 0),
+        totalBucket: Number(teaSync.totalBucket || 0),
+        totalBottle: Number(teaSync.totalBottle || 0),
         snackCount: Number(teaSync.snackCount || 0),
         notes: teaSync.notes || '',
         updatedAt: nowStr,

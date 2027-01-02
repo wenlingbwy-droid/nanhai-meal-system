@@ -10,14 +10,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=20270101.1" />
+  <link rel="stylesheet" href="css/style.css?v=20270102.1" />
   <!-- ExcelJS (瀏覽器端直接產出含公式、色彩與列印範圍之 .xlsx 報表) -->
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js" defer></script>
-  <script src="js/config.js?v=20270101.1" defer></script>
-  <script src="js/parser.js?v=20270101.1" defer></script>
-  <script src="js/api.js?v=20270101.1" defer></script>
-  <script src="js/excel-export.js?v=20270101.1" defer></script>
-  <script src="js/app.js?v=20270101.1" defer></script>
+  <script src="js/config.js?v=20270102.1" defer></script>
+  <script src="js/parser.js?v=20270102.1" defer></script>
+  <script src="js/api.js?v=20270102.1" defer></script>
+  <script src="js/excel-export.js?v=20270102.1" defer></script>
+  <script src="js/app.js?v=20270102.1" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -486,7 +486,7 @@
             <!-- 飲料種類 -->
             <div class="field-group">
               <div class="label-row">
-                <label class="field-label">茶水飲料種類（除「當日茶水」外可複選，可不選）</label>
+                <label class="field-label">茶水飲料種類（可複選，可不選）</label>
                 <button type="button" class="btn-text-xs" id="btnClearDrink">清除茶水點心</button>
               </div>
               <div class="btn-group" id="groupDrink" role="group" aria-label="飲料需求"></div>
@@ -496,9 +496,9 @@
               </div>
             </div>
 
-            <!-- 各已選飲料的溫度（冷/常溫/熱）與數量（B） -->
+            <!-- 各已選飲料的溫度（冷/常溫/熱）、單位（B/桶/瓶）與數量 -->
             <div class="field-group">
-              <label class="field-label">各飲料溫度（冷／常溫／熱）與數量（單位：B）</label>
+              <label class="field-label">各飲料溫度（冷／常溫／熱）、單位（B／桶／瓶）與數量</label>
               <div class="drink-qty-list" id="drinkQtyList">
                 <div class="drink-qty-empty">尚未選擇飲料（茶水點心為選填，可直接點「下一步」）</div>
               </div>
@@ -700,7 +700,7 @@
         <div class="card" id="teaFormCard">
           <div class="card-header">
             <h2>飲料、溫度、領取時間與點心</h2>
-            <span class="card-hint">飲料項目同步後台「清單」，可複選並分別指定冷／常溫／熱與數量（單位：B）</span>
+            <span class="card-hint">飲料項目同步後台「清單」，可複選並分別指定冷／常溫／熱與單位（B／桶／瓶）</span>
           </div>
 
           <!-- 領取時間 -->
@@ -712,7 +712,7 @@
           <!-- 飲料種類 -->
           <div class="field-group">
             <div class="label-row">
-              <label class="field-label">茶水飲料種類（除「當日茶水」外可複選）</label>
+              <label class="field-label">茶水飲料種類（可複選）</label>
               <button type="button" class="btn-text-xs" id="btnTeaClearDrinks">清除飲料</button>
             </div>
             <div class="btn-group" id="teaGroupDrink" role="group" aria-label="獨立茶水飲料種類"></div>
@@ -722,9 +722,9 @@
             </div>
           </div>
 
-          <!-- 各飲料溫度與 B 數 -->
+          <!-- 各飲料溫度、單位與數量 -->
           <div class="field-group">
-            <label class="field-label">各飲料溫度（冷／常溫／熱）與數量（單位：B）</label>
+            <label class="field-label">各飲料溫度（冷／常溫／熱）、單位（B／桶／瓶）與數量</label>
             <div class="drink-qty-list" id="teaDrinkQtyList">
               <div class="drink-qty-empty">請點選上方茶水飲料種類，或直接在下方填寫點心份數</div>
             </div>
@@ -888,6 +888,8 @@
                   <th>送餐地點</th>
                   <th>餐量×份數</th>
                   <th>不用餐</th>
+                  <th>用餐名單</th>
+                  <th>不用餐名單</th>
                   <th>特殊餐 / 餐具 / 茶水</th>
                   <th>備註</th>
                   <th>最後異動時間</th>
@@ -895,7 +897,7 @@
               </thead>
               <tbody id="queryTableBody">
                 <tr>
-                  <td colspan="11" class="empty-cell">請點選「🔍 查詢」載入資料</td>
+                  <td colspan="13" class="empty-cell">請點選「🔍 查詢」載入資料</td>
                 </tr>
               </tbody>
             </table>
@@ -1057,7 +1059,7 @@
               </div>
               <ul class="manual-list">
                 <li>本步驟為<strong>選填</strong>；若不需要茶水或點心，直接點下方「下一步」即可。</li>
-                <li>有需求時，先選<strong>領取時間（早齋後／午齋後）</strong>，點選飲料種類（除「當日茶水」外可複選），並分別設定<strong>冷(冰)／常溫／熱</strong>與數量（單位：B），下方亦可選點心份數。</li>
+                <li>有需求時，先選<strong>領取時間（早齋後／午齋後）</strong>，點選飲料種類（可自由複選，含「當日茶水」），並分別設定<strong>冷(冰)／常溫／熱</strong>、單位（<strong>B／桶／瓶</strong>，選瓶裝飲料自動預設「瓶」）與數量，下方亦可選點心份數。</li>
                 <li>下方提供獨立的<strong>「茶水點心備註」</strong>（與步驟 3 用餐備註分開），儲存後自動同步寫入後台「茶水申請」。</li>
               </ul>
             </div>
@@ -1217,7 +1219,7 @@
 
     <!-- 頁面最下方系統版本（小字呈現） -->
     <footer class="app-footer">
-      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2027.01.01.1</span>
+      南海寺入寺／用餐回報系統 ·  <span id="appVersionText">v2027.01.02.1</span>
     </footer>
   </div>
 
